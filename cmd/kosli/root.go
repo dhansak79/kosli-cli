@@ -595,35 +595,8 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 		SilenceUsage:     true,
 		SilenceErrors:    true,
 		TraverseChildren: true,
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// You can bind cobra and viper in a few locations, but PersistencePreRunE on the root command works well
-			err := initialize(cmd, out, errOut)
-			if err != nil {
-				return err
-			}
-
-			if err := validateHost(global.Host, global.HttpProxy); err != nil {
-				return err
-			}
-
-			if global.ApiToken == "DRY_RUN" {
-				global.DryRun = true
-			}
-
-			kosliClient.SetUsageHeaders(global.Host, usageHeaders(cmd))
-
-			// A value that starts with a dash is the next flag, swallowed as this
-			// flag's value: "--description --sha256 ..." leaves --description
-			// holding "--sha256". Cobra's own error for what follows describes
-			// the parse rather than the mistake, so it is named here instead.
-			var flagError error = nil
-			cmd.Flags().VisitAll(func(f *pflag.Flag) {
-				if strings.HasPrefix(f.Value.String(), "-") {
-					flagError = fmt.Errorf("flag '--%s' has value '%s' which is illegal", f.Name, f.Value.String())
-				}
-			})
-
-			return flagError
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return prepareCommand(cmd, out, errOut)
 		},
 	}
 	cmd.SetVersionTemplate("{{.Version}}\n")
@@ -688,6 +661,33 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 	cmd.SetFlagErrorFunc(reportEmptyFlagValue)
 
 	return cmd, nil
+}
+
+// The root's persistent pre-run hook binds Cobra and Viper for the selected
+// command before that command's own checks run.
+func prepareCommand(cmd *cobra.Command, out, errOut io.Writer) error {
+	if err := initialize(cmd, out, errOut); err != nil {
+		return err
+	}
+	if err := validateHost(global.Host, global.HttpProxy); err != nil {
+		return err
+	}
+	if global.ApiToken == "DRY_RUN" {
+		global.DryRun = true
+	}
+	kosliClient.SetUsageHeaders(global.Host, usageHeaders(cmd))
+
+	// A value that starts with a dash is the next flag, swallowed as this
+	// flag's value: "--description --sha256 ..." leaves --description
+	// holding "--sha256". Cobra's own error for what follows describes
+	// the parse rather than the mistake, so it is named here instead.
+	var flagError error
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if strings.HasPrefix(f.Value.String(), "-") {
+			flagError = fmt.Errorf("flag '--%s' has value '%s' which is illegal", f.Name, f.Value.String())
+		}
+	})
+	return flagError
 }
 
 // refuseEmptyFlagValues wraps every flag of cmd and its subcommands so an empty
