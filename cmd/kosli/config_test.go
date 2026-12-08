@@ -95,6 +95,14 @@ func (suite *ConfigCommandTestSuite) TestConfigCmd() {
 	}
 
 	runTestCmd(suite.T(), tests)
+
+	// Read the saved token through the normal startup path with an empty
+	// environment override, using the same mock keyring that stored the key.
+	suite.T().Setenv("KOSLI_API_TOKEN", "")
+	_, _, _, stderr, err := executeCommandC("version")
+	suite.Require().NoError(err)
+	suite.Equal("top-secret", global.ApiToken)
+	suite.NotContains(stderr, "as plain text")
 }
 
 // In order for 'go test' to run this suite, we need to create
