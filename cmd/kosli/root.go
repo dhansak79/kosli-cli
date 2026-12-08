@@ -853,6 +853,10 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	return nil
 }
 
+func flagEnvName(flagName string) string {
+	return envPrefix + "_" + strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
+}
+
 // configValueSource names where a flag's value came from, so that a failure to
 // apply it points at the thing the user has to edit. viper reads a value from
 // the environment when the bound variable holds one, and from the config file
@@ -867,15 +871,13 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 // viper supplied the value at all. Enabling AllowEmptyEnv would let an empty
 // variable win over the config file and this must gain the same rule.
 func configValueSource(flagName string) string {
-	envVar := fmt.Sprintf("%s_%s", envPrefix, strings.ToUpper(strings.ReplaceAll(flagName, "-", "_")))
-	if value, exists := os.LookupEnv(envVar); exists && value != "" {
+	envVar := flagEnvName(flagName)
+	if os.Getenv(envVar) != "" {
 		return "environment variable " + envVar
 	}
 	return fmt.Sprintf("config file [%s]", global.ConfigFile)
 }
 
-// Bind each cobra flag to its associated viper configuration
-// (coming either from environment variables or config file)
 // viperAppliedFlags records which flags of the command being run were filled in
 // from the environment or the config file rather than typed. Cobra marks both
 // as Changed, so this is the only way a command can tell them apart when it
@@ -888,76 +890,75 @@ func flagCameFromConfig(flagName string) bool {
 	return viperAppliedFlags[flagName]
 }
 
+// bindFlags applies Viper values to Cobra flags that were left unset on the
+// command line.
 func bindFlags(cmd *cobra.Command, v *viper.Viper) error {
 	viperAppliedFlags = map[string]bool{}
-	// A value that cannot be applied to its flag is user input, so it is
-	// returned as an error rather than reported from inside the VisitAll
-	// closure. Reporting it here would reach nobody: the logger's error stream
-	// is not wired up at this point, and logger.Error is Fatalf, so the process
-	// would exit 1 with no output at all.
+	// Return invalid flag values through the command's error path. The old
+	// logger.Error call was fatal and could run before the error stream was
+	// wired up, leaving only exit status 1. Collect every error from VisitAll
+	// so the user can fix all the invalid values in one pass.
 	var bindErr error
 
-	// api token in config file is encrypted, so we have to decrypt it
-	// but if it is set via env variables, it is not encrypted
-	// A variable set to the empty string reports as present, but it carries no
-	// token, so it must not be taken as evidence that the token came from the
-	// environment. Treating it that way skips decryption and applies the config
-	// file value verbatim, sending ciphertext for anyone whose token was stored
-	// by `kosli config --api-token`.
-	apiTokenFromEnv, apiTokenPresentInEnv := os.LookupEnv("KOSLI_API_TOKEN")
-	apiTokenSetInEnv := apiTokenPresentInEnv && apiTokenFromEnv != ""
+	// An empty KOSLI_API_TOKEN is present in the environment but supplies no
+	// value to Viper. Treating it as an override skips decryption and applies
+	// the ciphertext saved by kosli config --api-token as the token itself.
+	apiTokenSetInEnv := os.Getenv(flagEnvName("api-token")) != ""
 
-	cmd.Flags().VisitAll(func(f *pflag.Flag) {
-		// Environment variables can't have dashes in them, so bind them to their equivalent
-		// keys with underscores, e.g. --kube-config to KOSLI_KUBE_CONFIG
+	flags := cmd.Flags()
+	flags.VisitAll(func(f *pflag.Flag) {
+		// Viper's automatic binding handles names without dashes.
 		if strings.Contains(f.Name, "-") {
-			envVarSuffix := strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
-			if err := v.BindEnv(f.Name, fmt.Sprintf("%s_%s", envPrefix, envVarSuffix)); err != nil {
+			if err := v.BindEnv(f.Name, flagEnvName(f.Name)); err != nil {
 				logger.Error("failed to bind viper to env variable: %v", err)
 			}
 		}
 
-		// Apply the viper config value to the flag when the flag is not set and viper has a value
-		// for api token, decrypt it if it is coming from the config file
-		if !f.Changed && v.IsSet(f.Name) {
-			val := v.Get(f.Name)
-			if !apiTokenSetInEnv && f.Name == "api-token" {
-				// api token is coming from a config file (it may or may not be encrypted)
-				// we try decrypting it first, if that fails, we use it as it is
-				// get encryption key
-				key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
-				if err != nil {
-					logger.Warn("failed to decrypt api token from [%s]. Failed to get api token encryption key from credentials store: %s", global.ConfigFile, err)
-					logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
-				} else {
-					// decrypt token
-					decryptedBytes, err := security.AESDecrypt([]byte(val.(string)), []byte(key))
-					if err != nil {
-						logger.Warn("failed to decrypt api token from [%s]: %s", global.ConfigFile, err)
-						logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
-					} else {
-						val = string(decryptedBytes)
-						logger.Debug("using api token from [%s].", global.ConfigFile)
-					}
-				}
-			}
-
-			if err := cmd.Flags().Set(f.Name, fmt.Sprintf("%v", val)); err != nil {
-				// An empty value is refused here as it is on the command line,
-				// and reads the same way. pflag wraps the refusal in its own
-				// words, so the cause is what says the empty-value rule spoke,
-				// and it has to be read before %v flattens it.
-				if errors.Is(err, errEmptyFlagValue) {
-					bindErr = errors.Join(bindErr, fmt.Errorf("flag '--%s' was given an empty value by %s", f.Name, configValueSource(f.Name)))
-				} else {
-					bindErr = errors.Join(bindErr, fmt.Errorf("failed to set flag '--%s' from %s: %v", f.Name, configValueSource(f.Name), err))
-				}
-			}
-			viperAppliedFlags[f.Name] = true
+		if f.Changed || !v.IsSet(f.Name) {
+			return
 		}
+		value := v.Get(f.Name)
+		if f.Name == "api-token" && !apiTokenSetInEnv {
+			value = decryptConfigToken(value)
+		}
+		if err := applyConfigFlag(flags, f.Name, value); err != nil {
+			bindErr = errors.Join(bindErr, err)
+		}
+		viperAppliedFlags[f.Name] = true
 	})
 
 	return bindErr
+}
+
+// decryptConfigToken falls back to the supplied value for legacy plaintext
+// config files.
+func decryptConfigToken(value any) any {
+	key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
+	if err != nil {
+		logger.Warn("failed to decrypt api token from [%s]. Failed to get api token encryption key from credentials store: %s", global.ConfigFile, err)
+	} else {
+		decrypted, err := security.AESDecrypt([]byte(value.(string)), []byte(key))
+		if err == nil {
+			logger.Debug("using api token from [%s].", global.ConfigFile)
+			return string(decrypted)
+		}
+		logger.Warn("failed to decrypt api token from [%s]: %s", global.ConfigFile, err)
+	}
+	logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
+	return value
+}
+
+func applyConfigFlag(flags *pflag.FlagSet, name string, value any) error {
+	err := flags.Set(name, fmt.Sprint(value))
+	if err == nil {
+		return nil
+	}
+	source := configValueSource(name)
+	// Check the wrapped pflag cause before formatting it as text.
+	if errors.Is(err, errEmptyFlagValue) {
+		return fmt.Errorf("flag '--%s' was given an empty value by %s", name, source)
+	}
+	return fmt.Errorf("failed to set flag '--%s' from %s: %v", name, source, err)
 }
 
 func isBeta(cmd *cobra.Command) bool {
