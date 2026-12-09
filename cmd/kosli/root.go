@@ -785,8 +785,7 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	logger.SetErrOut(errOut)
 	// Enable logging from explicit CLI flags during config loading, then
 	// reapply the log levels after binding config and environment values.
-	logger.DebugEnabled = global.Debug
-	logger.QuietEnabled = global.Quiet && !global.Debug
+	setStartupLogLevels(global.Debug, global.Quiet)
 
 	configPath, workingDirConfigWasLoadable, err := readCommandConfig(cmd, v, global.ConfigFile)
 	global.ConfigFile = configPath
@@ -813,16 +812,14 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	// bindFlags logs warnings, so the logger needs quiet and debug before it runs.
 	debug := boolFlagAfterBinding(cmd, v, "debug")
 	quiet := boolFlagAfterBinding(cmd, v, "quiet")
-	logger.DebugEnabled = debug
-	logger.QuietEnabled = quiet && !debug
+	setStartupLogLevels(debug, quiet)
 
 	// Bind the current command's flags to viper
 	if err := bindFlags(cmd, v); err != nil {
 		return err
 	}
 
-	logger.DebugEnabled = global.Debug
-	logger.QuietEnabled = global.Quiet && !global.Debug
+	setStartupLogLevels(global.Debug, global.Quiet)
 	if global.Quiet && global.Debug {
 		logger.Debug("--quiet is ignored because --debug is set")
 	}
@@ -835,6 +832,11 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 
 	kosliClient, err = requests.NewKosliClient(global.HttpProxy, global.MaxAPIRetries, global.Debug, logger)
 	return err
+}
+
+func setStartupLogLevels(debug, quiet bool) {
+	logger.DebugEnabled = debug
+	logger.QuietEnabled = quiet && !debug
 }
 
 func flagEnvName(flagName string) string {
