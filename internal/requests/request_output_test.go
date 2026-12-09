@@ -2,12 +2,15 @@ package requests
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/assert"
@@ -140,6 +143,32 @@ func TestCustomLoggerRedactsTheSecurityToken(t *testing.T) {
 	cl.Printf("[DEBUG] %s %s", "PUT", "https://uploads.example.test/object?X-Amz-Credential=fixture%2Fs3&X-Amz-Security-Token=fixture-token%2F%2F&X-Amz-Signature=fixture")
 
 	require.Equal(t, " PUT https://uploads.example.test/object?X-Amz-Credential=fixture%2Fs3&X-Amz-Security-Token=<redacted>&X-Amz-Signature=fixture\n", output.String())
+}
+
+func TestPayloadOutputPreservesUnformattedBody(t *testing.T) {
+	const body = "plain-text request"
+	req, err := http.NewRequest(http.MethodPut, requestTestURL, strings.NewReader(body))
+	require.NoError(t, err)
+	client, output := newOutputClient(t, false)
+
+	require.NoError(t, client.PayloadOutput(req, nil, "request payload"))
+
+	require.Contains(t, output.String(), body)
+	restored, err := io.ReadAll(req.Body)
+	require.NoError(t, err)
+	require.Equal(t, body, string(restored))
+}
+
+func TestPayloadOutputReportsBodyReadErrors(t *testing.T) {
+	reader := iotest.ErrReader(errors.New("request body read failed"))
+	req, err := http.NewRequest(http.MethodPut, requestTestURL, reader)
+	require.NoError(t, err)
+	client, _ := newOutputClient(t, false)
+
+	err = client.PayloadOutput(req, nil, "request payload")
+
+	require.ErrorContains(t, err, "failed to read request body")
+	require.ErrorContains(t, err, "request body read failed")
 }
 
 func newOutputClient(t *testing.T, debug bool) (*Client, *bytes.Buffer) {
