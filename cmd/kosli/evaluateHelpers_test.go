@@ -16,7 +16,9 @@ import (
 func TestEvaluateResultKeysListsEveryKeyTheOutputCanHave(t *testing.T) {
 	var out bytes.Buffer
 	result := &evaluate.Result{Allow: true}
-	err := printEvaluateResult(&out, result, map[string]any{}, "json", true, map[string]any{}, false, "decision-id")
+	err := printEvaluateResult(&out, result, evaluationOutput{
+		format: "json", input: map[string]any{}, showInput: true, params: map[string]any{}, decisionID: "decision-id",
+	})
 	require.NoError(t, err)
 
 	var printed map[string]any
@@ -50,7 +52,7 @@ func TestServerSideRequestErrorNamesTheStatus(t *testing.T) {
 func TestPrintEvaluateResultPrintsNoViolationsAsAnEmptyList(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		var out bytes.Buffer
-		err := printEvaluateResult(&out, &evaluate.Result{Allow: allow}, nil, "json", false, nil, false, "")
+		err := printEvaluateResult(&out, &evaluate.Result{Allow: allow}, evaluationOutput{format: "json"})
 		require.NoError(t, err)
 		require.Contains(t, out.String(), `"violations": []`)
 	}
@@ -60,6 +62,6 @@ func TestServerVerdictPrintsANullViolationsOutputAsAnEmptyList(t *testing.T) {
 	verdict := serverVerdict(&evaluations.Result{Allow: true, Outputs: map[string]any{"violations": nil}})
 
 	var out bytes.Buffer
-	require.NoError(t, printEvaluateResult(&out, verdict, nil, "json", false, nil, false, ""))
+	require.NoError(t, printEvaluateResult(&out, verdict, evaluationOutput{format: "json"}))
 	require.Contains(t, out.String(), `"violations": []`)
 }
