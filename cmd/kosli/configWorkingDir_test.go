@@ -90,6 +90,15 @@ func (suite *WorkingDirConfigTestSuite) TestExplicitConfigFileFlagStillLoadsWork
 		"naming the file is the supported way to load it, so there is nothing to warn about")
 }
 
+func (suite *WorkingDirConfigTestSuite) TestExplicitMalformedConfigFileReportsParseError() {
+	suite.stubHomeConfig()
+	suite.chdirWithConfig("kosli.yml", "org: [\n")
+
+	_, _, _, _, err := executeCommandC("version --config-file kosli.yml")
+
+	suite.Require().ErrorContains(err, "failed to parse config file [kosli.yml]")
+}
+
 func (suite *WorkingDirConfigTestSuite) TestConfigFileEnvVarStillLoadsWorkingDirConfig() {
 	suite.stubHomeConfig()
 	suite.chdirWithConfig("kosli.yml", "host: https://named.example\n")

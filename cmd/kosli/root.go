@@ -517,72 +517,60 @@ func isFlowTemplate(v *viper.Viper) bool {
 // real config file comes close to this.
 const maxWorkingDirConfigSize = 1 << 20
 
-// warnAboutIgnoredWorkingDirConfig reports a config file in the current working
-// directory that an earlier CLI would have loaded, so that the change does not
-// break a pipeline silently.
-//
-// Every parseable file is reported except a flow template. Reporting on the file
-// rather than on a chosen set of keys is deliberate: any key set narrow enough
-// to be worth writing down would let some real config break in silence, which is
-// the one thing this warning exists to prevent.
-func warnAboutIgnoredWorkingDirConfig(cmd *cobra.Command) {
-	// snapshot k8s declares its own --config-file for namespace selectors, and
-	// cobra's flag merge drops the root's, the -c shorthand with it. Neither
-	// --config-file nor KOSLI_CONFIG_FILE can name the Kosli config file there,
-	// so naming them would send the user into runMultiEnv with this file.
-	// Tested for the shadow rather than for the root flag, so that a caller
-	// reaching here before the flag merge gets the message true of every other
-	// command instead of one claiming a flag this command does not declare.
-	shadowed := false
-	if f := cmd.Flags().Lookup("config-file"); f != nil && f != cmd.Root().PersistentFlags().Lookup("config-file") {
-		shadowed = true
+// firstWorkingDirConfig finds the same candidate Viper used to pick. It looked
+// past missing paths and directories, then stopped at the first existing
+// non-directory in this order. A later name was never loaded, even if this
+// candidate cannot be parsed. Warning about a later file would point users at
+// a file they had never used and a remedy that could still select the first.
+func firstWorkingDirConfig() (string, os.FileInfo) {
+	for _, name := range workingDirConfigNames {
+		info, err := os.Stat(name)
+		if err == nil && !info.IsDir() {
+			return name, info
+		}
+	}
+	return "", nil
+}
+
+// isWorkingDirCLIConfig accepts any non-empty, parseable CLI config within
+// the size limit. An allowlist of keys would miss some real configurations.
+func isWorkingDirCLIConfig(name string, info os.FileInfo) bool {
+	// Size describes the contents of a regular file. os.Stat follows
+	// symlinks, so a checkout can ship kosli.json -> /dev/zero, which
+	// reports a size of 0 despite an unbounded read behind it.
+	if !info.Mode().IsRegular() || info.Size() > maxWorkingDirConfigSize {
+		return false
 	}
 
-	for _, name := range workingDirConfigNames {
-		// viper loaded the first existing name in this order and stopped, so a
-		// later name was never the file it read. Everything below therefore
-		// decides whether to warn about this one, never whether to move on:
-		// skipping ahead would warn about a file that was never loaded, and name
-		// a remedy that resolves back to the file skipped over.
-		info, err := os.Stat(name)
-		if err != nil {
-			continue
-		}
+	v := viper.New()
+	v.SetConfigFile(name)
+	// An unparseable file already made the old CLI fail before running the
+	// command, so there is no successful invocation to migrate.
+	if err := v.ReadInConfig(); err != nil {
+		return false
+	}
+	return len(v.AllKeys()) > 0 && !isFlowTemplate(v)
+}
 
-		// viper's existence check is !stat.IsDir(), so a directory of this name
-		// was not the file it loaded. Keep looking, as it did.
-		if info.IsDir() {
-			continue
-		}
-
-		// Only a regular file's Size says how much there is to read. os.Stat
-		// follows symlinks, and a checkout can ship kosli.json -> /dev/zero,
-		// which reports IsDir false and Size 0 with an unbounded read behind it.
-		if !info.Mode().IsRegular() || info.Size() > maxWorkingDirConfigSize {
-			return
-		}
-
-		v := viper.New()
-		v.SetConfigFile(name)
-		// An unparseable file made every command fail outright before this
-		// change, so there is no behaviour to migrate.
-		if err := v.ReadInConfig(); err != nil {
-			return
-		}
-		if len(v.AllKeys()) == 0 {
-			return
-		}
-		if isFlowTemplate(v) {
-			return
-		}
-
-		if shadowed {
-			logger.Warn("config file [%s] in the current directory is no longer loaded automatically. This command declares its own --config-file, so move its settings to your home config file with 'kosli config'.", name)
-		} else {
-			logger.Warn("config file [%s] in the current directory is no longer loaded automatically. To keep using it, pass --config-file %s or set KOSLI_CONFIG_FILE=%s. To apply its settings to every command, move them to your home config file with 'kosli config'.", name, name, name)
-		}
+// warnAboutIgnoredWorkingDirConfig reports a CLI config file that the old
+// working-directory fallback would have loaded, so pipelines that used it
+// can restore their settings.
+func warnAboutIgnoredWorkingDirConfig(cmd *cobra.Command) {
+	name, info := firstWorkingDirConfig()
+	if info == nil || !isWorkingDirCLIConfig(name, info) {
 		return
 	}
+
+	// snapshot k8s shadows the root's --config-file with one for namespace
+	// selectors, dropping the root's -c shorthand too. Suggesting the flag
+	// or KOSLI_CONFIG_FILE there can send a CLI config to the selector reader.
+	// Check for an actual shadow so callers before Cobra's flag merge still
+	// get the ordinary warning.
+	if f := cmd.Flags().Lookup("config-file"); f != nil && f != cmd.Root().PersistentFlags().Lookup("config-file") {
+		logger.Warn("config file [%s] in the current directory is no longer loaded automatically. This command declares its own --config-file, so move its settings to your home config file with 'kosli config'.", name)
+		return
+	}
+	logger.Warn("config file [%s] in the current directory is no longer loaded automatically. To keep using it, pass --config-file %s or set KOSLI_CONFIG_FILE=%s. To apply its settings to every command, move them to your home config file with 'kosli config'.", name, name, name)
 }
 
 // getConfigFileFlagDefault returns the default --config-file value, which is
@@ -608,35 +596,8 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 		SilenceUsage:     true,
 		SilenceErrors:    true,
 		TraverseChildren: true,
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// You can bind cobra and viper in a few locations, but PersistencePreRunE on the root command works well
-			err := initialize(cmd, out, errOut)
-			if err != nil {
-				return err
-			}
-
-			if err := validateHost(global.Host, global.HttpProxy); err != nil {
-				return err
-			}
-
-			if global.ApiToken == "DRY_RUN" {
-				global.DryRun = true
-			}
-
-			kosliClient.SetUsageHeaders(global.Host, usageHeaders(cmd))
-
-			// A value that starts with a dash is the next flag, swallowed as this
-			// flag's value: "--description --sha256 ..." leaves --description
-			// holding "--sha256". Cobra's own error for what follows describes
-			// the parse rather than the mistake, so it is named here instead.
-			var flagError error = nil
-			cmd.Flags().VisitAll(func(f *pflag.Flag) {
-				if strings.HasPrefix(f.Value.String(), "-") {
-					flagError = fmt.Errorf("flag '--%s' has value '%s' which is illegal", f.Name, f.Value.String())
-				}
-			})
-
-			return flagError
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return prepareCommand(cmd, out, errOut)
 		},
 	}
 	cmd.SetVersionTemplate("{{.Version}}\n")
@@ -705,6 +666,33 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 	return cmd, nil
 }
 
+// The root's persistent pre-run hook binds Cobra and Viper for the selected
+// command before that command's own checks run.
+func prepareCommand(cmd *cobra.Command, out, errOut io.Writer) error {
+	if err := initialize(cmd, out, errOut); err != nil {
+		return err
+	}
+	if err := validateHost(global.Host, global.HttpProxy); err != nil {
+		return err
+	}
+	if global.ApiToken == "DRY_RUN" {
+		global.DryRun = true
+	}
+	kosliClient.SetUsageHeaders(global.Host, usageHeaders(cmd))
+
+	// A value that starts with a dash is the next flag, swallowed as this
+	// flag's value: "--description --sha256 ..." leaves --description
+	// holding "--sha256". Cobra's own error for what follows describes
+	// the parse rather than the mistake, so it is named here instead.
+	var flagError error
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if strings.HasPrefix(f.Value.String(), "-") {
+			flagError = fmt.Errorf("flag '--%s' has value '%s' which is illegal", f.Name, f.Value.String())
+		}
+	})
+	return flagError
+}
+
 // refuseEmptyFlagValues wraps every flag of cmd and its subcommands so an empty
 // value is refused as it is set, which is the only point at which an empty
 // element of a multi-value flag still exists.
@@ -740,77 +728,71 @@ func reportEmptyFlagValue(cmd *cobra.Command, err error) error {
 	return err
 }
 
+func readCLIConfig(v *viper.Viper, path string) error {
+	if path == "" {
+		logger.Debug("no default config file location could be determined. Skipping.")
+		return nil
+	}
+
+	dir, file := filepath.Split(path)
+	// Keep Viper's search by config name across supported extensions.
+	v.SetConfigName(strings.TrimSuffix(file, filepath.Ext(file)))
+	// A bare filename explicitly supplied by the user is relative to the
+	// working directory. The default home config path is absolute.
+	if dir == "" {
+		dir = "."
+	}
+	v.AddConfigPath(dir)
+
+	logger.Debug("processing config file [%s]", path)
+	err := v.ReadInConfig()
+	if err == nil {
+		return nil
+	}
+	if _, missing := err.(viper.ConfigFileNotFoundError); !missing {
+		return fmt.Errorf("failed to parse config file [%s] : %v", path, err)
+	}
+	logger.Debug("config file [%s] not found. Skipping.", path)
+	return nil
+}
+
+// readCommandConfig returns the config path to record in global.ConfigFile
+// and whether the old CLI would have fallen back to the working directory.
+func readCommandConfig(cmd *cobra.Command, v *viper.Viper, path string) (string, bool, error) {
+	// Use the root flag because snapshot k8s has a local --config-file for
+	// namespace selectors. Looking up the local flag would report the CLI
+	// config as named, dropping KOSLI_CONFIG_FILE and suppressing the warning.
+	namedByUser := cmd.Root().PersistentFlags().Lookup("config-file").Changed
+	// The CLI config loads before bindFlags. An empty KOSLI_CONFIG_FILE
+	// names no file and must leave the default path available.
+	if envPath := os.Getenv(flagEnvName("config-file")); !namedByUser && envPath != "" {
+		path = envPath
+		namedByUser = true
+	}
+	if err := readCLIConfig(v, path); err != nil {
+		return path, false, err
+	}
+	// The old CLI fell back only if no home config was loaded, including when
+	// the home directory could not be resolved. Viper can load a home config
+	// with any supported extension, so use its result before bindFlags can
+	// overwrite global.ConfigFile.
+	return path, !namedByUser && v.ConfigFileUsed() == "", nil
+}
+
 func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	v := viper.New()
 	logger.SetInfoOut(out) // needed to allow tests to overwrite the logger output stream
 	logger.SetErrOut(errOut)
-	// assign debug value early here to enable debug logs during config file and env var binding
-	// if --debug is used. The value is re-assigned later after binding config file and env vars
+	// Enable logging from explicit CLI flags during config loading, then
+	// reapply the log levels after binding config and environment values.
 	logger.DebugEnabled = global.Debug
 	logger.QuietEnabled = global.Quiet && !global.Debug
 
-	// If provided, extract the custom config file dir and name
-
-	// handle passing the config file as an env variable.
-	// we load the config file before we bind env vars to flags,
-	// so we check for the config file env var separately here
-	// Asked of the root rather than of cmd, because snapshot k8s declares a
-	// local --config-file for its namespace selectors, and cobra's flag merge
-	// keeps the local one. Looking it up on cmd there answers about the wrong
-	// flag: it reports the Kosli config file as named when it was not, dropping
-	// KOSLI_CONFIG_FILE and suppressing the working-directory warning.
-	configFlag := cmd.Root().PersistentFlags().Lookup("config-file")
-	namedByUser := configFlag.Changed
-	if !configFlag.Changed {
-		// A variable set to the empty string reports as present, but it names no
-		// file. Overriding the default with it loads no config file at all,
-		// silently dropping org, api-token and every other configured default.
-		if path, exists := os.LookupEnv("KOSLI_CONFIG_FILE"); exists && path != "" {
-			global.ConfigFile = path
-			namedByUser = true
-		}
+	configPath, workingDirConfigWasLoadable, err := readCommandConfig(cmd, v, global.ConfigFile)
+	global.ConfigFile = configPath
+	if err != nil {
+		return err
 	}
-
-	if global.ConfigFile != "" {
-		dir, file := filepath.Split(global.ConfigFile)
-		file = strings.TrimSuffix(file, filepath.Ext(file))
-
-		// Set the base name of the config file, without the file extension.
-		v.SetConfigName(file)
-
-		// A relative path is resolved against the current working directory,
-		// which is what a user asks for by naming one. The default is absolute,
-		// so it never reaches that case.
-		if dir == "" {
-			dir = "."
-		}
-		v.AddConfigPath(dir)
-
-		// Attempt to read the config file, gracefully ignoring errors
-		// caused by a config file not being found. Return an error
-		// if we cannot parse the config file.
-		logger.Debug("processing config file [%s]", global.ConfigFile)
-		if err := v.ReadInConfig(); err != nil {
-			// It's okay if there isn't a config file
-			if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-				return fmt.Errorf("failed to parse config file [%s] : %v", global.ConfigFile, err)
-			} else {
-				logger.Debug("config file [%s] not found. Skipping.", global.ConfigFile)
-			}
-		}
-	} else {
-		logger.Debug("no default config file location could be determined. Skipping.")
-	}
-
-	// The old default fell back to the working directory only while no home
-	// config file existed, so only that population lost behaviour. A user whose
-	// home config was loaded never loaded the working-directory file, and
-	// passing --config-file would replace their home config rather than restore
-	// anything. Asked of viper rather than stat'ed, because the read above
-	// matches a config name: ~/.kosli.json is a home config too. Evaluated here
-	// because bindFlags can overwrite global.ConfigFile from a config file of
-	// its own. An unresolvable home directory reads nothing, and did fall back.
-	workingDirConfigWasLoadable := !namedByUser && v.ConfigFileUsed() == ""
 
 	// When we bind flags to environment variables expect that the
 	// environment variables are prefixed, e.g. a flag like --namespace
@@ -851,13 +833,12 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 		warnAboutIgnoredWorkingDirConfig(cmd)
 	}
 
-	var err error
 	kosliClient, err = requests.NewKosliClient(global.HttpProxy, global.MaxAPIRetries, global.Debug, logger)
-	if err != nil {
-		return err
-	}
+	return err
+}
 
-	return nil
+func flagEnvName(flagName string) string {
+	return envPrefix + "_" + strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
 }
 
 // boolFlagAfterBinding reports the value bindFlags will leave in a bool flag.
@@ -889,15 +870,13 @@ func boolFlagAfterBinding(cmd *cobra.Command, v *viper.Viper, name string) bool 
 // viper supplied the value at all. Enabling AllowEmptyEnv would let an empty
 // variable win over the config file and this must gain the same rule.
 func configValueSource(flagName string) string {
-	envVar := fmt.Sprintf("%s_%s", envPrefix, strings.ToUpper(strings.ReplaceAll(flagName, "-", "_")))
-	if value, exists := os.LookupEnv(envVar); exists && value != "" {
+	envVar := flagEnvName(flagName)
+	if os.Getenv(envVar) != "" {
 		return "environment variable " + envVar
 	}
 	return fmt.Sprintf("config file [%s]", global.ConfigFile)
 }
 
-// Bind each cobra flag to its associated viper configuration
-// (coming either from environment variables or config file)
 // viperAppliedFlags records which flags of the command being run were filled in
 // from the environment or the config file rather than typed. Cobra marks both
 // as Changed, so this is the only way a command can tell them apart when it
@@ -910,76 +889,75 @@ func flagCameFromConfig(flagName string) bool {
 	return viperAppliedFlags[flagName]
 }
 
+// bindFlags applies Viper values to Cobra flags that were left unset on the
+// command line.
 func bindFlags(cmd *cobra.Command, v *viper.Viper) error {
 	viperAppliedFlags = map[string]bool{}
-	// A value that cannot be applied to its flag is user input, so it is
-	// returned as an error rather than reported from inside the VisitAll
-	// closure. Reporting it here would reach nobody: the logger's error stream
-	// is not wired up at this point, and logger.Error is Fatalf, so the process
-	// would exit 1 with no output at all.
+	// Return invalid flag values through the command's error path. The old
+	// logger.Error call was fatal and could run before the error stream was
+	// wired up, leaving only exit status 1. Collect every error from VisitAll
+	// so the user can fix all the invalid values in one pass.
 	var bindErr error
 
-	// api token in config file is encrypted, so we have to decrypt it
-	// but if it is set via env variables, it is not encrypted
-	// A variable set to the empty string reports as present, but it carries no
-	// token, so it must not be taken as evidence that the token came from the
-	// environment. Treating it that way skips decryption and applies the config
-	// file value verbatim, sending ciphertext for anyone whose token was stored
-	// by `kosli config --api-token`.
-	apiTokenFromEnv, apiTokenPresentInEnv := os.LookupEnv("KOSLI_API_TOKEN")
-	apiTokenSetInEnv := apiTokenPresentInEnv && apiTokenFromEnv != ""
+	// An empty KOSLI_API_TOKEN is present in the environment but supplies no
+	// value to Viper. Treating it as an override skips decryption and applies
+	// the ciphertext saved by kosli config --api-token as the token itself.
+	apiTokenSetInEnv := os.Getenv(flagEnvName("api-token")) != ""
 
-	cmd.Flags().VisitAll(func(f *pflag.Flag) {
-		// Environment variables can't have dashes in them, so bind them to their equivalent
-		// keys with underscores, e.g. --kube-config to KOSLI_KUBE_CONFIG
+	flags := cmd.Flags()
+	flags.VisitAll(func(f *pflag.Flag) {
+		// Viper's automatic binding handles names without dashes.
 		if strings.Contains(f.Name, "-") {
-			envVarSuffix := strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
-			if err := v.BindEnv(f.Name, fmt.Sprintf("%s_%s", envPrefix, envVarSuffix)); err != nil {
+			if err := v.BindEnv(f.Name, flagEnvName(f.Name)); err != nil {
 				logger.Error("failed to bind viper to env variable: %v", err)
 			}
 		}
 
-		// Apply the viper config value to the flag when the flag is not set and viper has a value
-		// for api token, decrypt it if it is coming from the config file
-		if !f.Changed && v.IsSet(f.Name) {
-			val := v.Get(f.Name)
-			if !apiTokenSetInEnv && f.Name == "api-token" {
-				// api token is coming from a config file (it may or may not be encrypted)
-				// we try decrypting it first, if that fails, we use it as it is
-				// get encryption key
-				key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
-				if err != nil {
-					logger.Warn("failed to decrypt api token from [%s]. Failed to get api token encryption key from credentials store: %s", global.ConfigFile, err)
-					logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
-				} else {
-					// decrypt token
-					decryptedBytes, err := security.AESDecrypt([]byte(val.(string)), []byte(key))
-					if err != nil {
-						logger.Warn("failed to decrypt api token from [%s]: %s", global.ConfigFile, err)
-						logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
-					} else {
-						val = string(decryptedBytes)
-						logger.Debug("using api token from [%s].", global.ConfigFile)
-					}
-				}
-			}
-
-			if err := cmd.Flags().Set(f.Name, fmt.Sprintf("%v", val)); err != nil {
-				// An empty value is refused here as it is on the command line,
-				// and reads the same way. pflag wraps the refusal in its own
-				// words, so the cause is what says the empty-value rule spoke,
-				// and it has to be read before %v flattens it.
-				if errors.Is(err, errEmptyFlagValue) {
-					bindErr = errors.Join(bindErr, fmt.Errorf("flag '--%s' was given an empty value by %s", f.Name, configValueSource(f.Name)))
-				} else {
-					bindErr = errors.Join(bindErr, fmt.Errorf("failed to set flag '--%s' from %s: %v", f.Name, configValueSource(f.Name), err))
-				}
-			}
-			viperAppliedFlags[f.Name] = true
+		if f.Changed || !v.IsSet(f.Name) {
+			return
 		}
+		value := v.Get(f.Name)
+		if f.Name == "api-token" && !apiTokenSetInEnv {
+			value = decryptConfigToken(value)
+		}
+		if err := applyConfigFlag(flags, f.Name, value); err != nil {
+			bindErr = errors.Join(bindErr, err)
+		}
+		viperAppliedFlags[f.Name] = true
 	})
 
 	return bindErr
+}
+
+// decryptConfigToken falls back to the supplied value for legacy plaintext
+// config files.
+func decryptConfigToken(value any) any {
+	key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
+	if err != nil {
+		logger.Warn("failed to decrypt api token from [%s]. Failed to get api token encryption key from credentials store: %s", global.ConfigFile, err)
+	} else {
+		decrypted, err := security.AESDecrypt([]byte(value.(string)), []byte(key))
+		if err == nil {
+			logger.Debug("using api token from [%s].", global.ConfigFile)
+			return string(decrypted)
+		}
+		logger.Warn("failed to decrypt api token from [%s]: %s", global.ConfigFile, err)
+	}
+	logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
+	return value
+}
+
+func applyConfigFlag(flags *pflag.FlagSet, name string, value any) error {
+	err := flags.Set(name, fmt.Sprint(value))
+	if err == nil {
+		return nil
+	}
+	source := configValueSource(name)
+	// Check the wrapped pflag cause before formatting it as text.
+	if errors.Is(err, errEmptyFlagValue) {
+		return fmt.Errorf("flag '--%s' was given an empty value by %s", name, source)
+	}
+	return fmt.Errorf("failed to set flag '--%s' from %s: %v", name, source, err)
 }
 
 func isBeta(cmd *cobra.Command) bool {
