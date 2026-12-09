@@ -95,6 +95,13 @@ func (suite *CliUtilsTestSuite) TestWhichCI() {
 	}
 }
 
+func TestWhichCIPrefersBitbucketWhenBothMarkersArePresent(t *testing.T) {
+	t.Setenv("BITBUCKET_BUILD_NUMBER", "")
+	t.Setenv("GITHUB_RUN_NUMBER", "50")
+
+	require.Equal(t, bitbucket, WhichCI())
+}
+
 // whichCIEnvVars lists every env var WhichCI() checks, so tests can clear
 // ambient values from the developer's shell before asserting on its result.
 var whichCIEnvVars = []string{

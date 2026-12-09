@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -264,6 +266,24 @@ func TestAttestGenericEmptyAttachmentFromEnvReadsLikeTheCommandLine(t *testing.T
 
 	require.EqualError(t, err,
 		"flag '--attachments' was given an empty value by environment variable KOSLI_ATTACHMENTS")
+}
+
+func TestAttestGenericAcceptsATrailWithoutAnArtifact(t *testing.T) {
+	t.Setenv("KOSLI_ARTIFACT_TYPE", "")
+	t.Setenv("KOSLI_COMMIT", "")
+	t.Setenv("KOSLI_FINGERPRINT", "")
+	configPath := filepath.Join(t.TempDir(), "kosli.yml")
+	require.NoError(t, os.WriteFile(configPath, []byte("{}\n"), 0o600))
+
+	_, output, _, _, err := executeCommandC(fmt.Sprintf(
+		`attest generic --name trail-evidence --flow demo --trail test-trail `+
+			`--no-commit-info `+
+			`--org demo --api-token DRY_RUN --host https://example.invalid --dry-run --config-file %q`, configPath))
+
+	require.NoError(t, err)
+	require.Contains(t, output, "/trail/test-trail/generic")
+	require.Contains(t, output, `"attestation_name": "trail-evidence"`)
+	require.NotContains(t, output, `"artifact_fingerprint"`)
 }
 
 // In order for 'go test' to run this suite, we need to create
