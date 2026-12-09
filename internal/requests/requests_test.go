@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+const testEnvironmentPath = "/api/v2/environments/test-org/test-environment"
+
 // Define the suite, and absorb the built-in basic suite
 // functionality from testify - including a T() method which
 // returns the current testing context
@@ -88,6 +90,14 @@ func (suite *RequestsTestSuite) SetupSuite() {
 		Get("/proxy-block/").
 		Reply(403).
 		BodyString(`<!DOCTYPE html><html><body><h1>403 Forbidden</h1><p>Blocked by proxy</p></body></html>`)
+	suite.fakeService.NewHandler().
+		Get(testEnvironmentPath).
+		Reply(http.StatusOK).
+		BodyString(`{"name":"test-environment"}`)
+	suite.fakeService.NewHandler().
+		Put(testEnvironmentPath).
+		Reply(http.StatusOK).
+		BodyString(`{"name":"test-environment"}`)
 }
 
 // shutdown the fake service after the suite execution
@@ -301,7 +311,7 @@ func (suite *RequestsTestSuite) TestDo() {
 			name: "GET request to cyber-dojo with fake password",
 			params: &RequestParams{
 				Method:   http.MethodGet,
-				URL:      "https://app.kosli.com/api/v2/environments/cyber-dojo",
+				URL:      suite.fakeService.ResolveURL(testEnvironmentPath),
 				Password: "secret",
 			},
 		},
@@ -501,9 +511,9 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 			name: "PUT request with debug logs payload",
 			params: &RequestParams{
 				Method: http.MethodPut,
-				URL:    "http://localhost:8001/api/v2/environments/docs-cmd-test-user-shared",
+				URL:    suite.fakeService.ResolveURL(testEnvironmentPath),
 				DryRun: false,
-				Token:  "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6ImNkNzg4OTg5In0.e8i_lA_QrEhFncb05Xw6E_tkCHU9QfcY4OLTVUCHffY",
+				Token:  "test-token",
 				Payload: struct {
 					Name              string `json:"name"`
 					Type              string `json:"type"`
@@ -523,13 +533,13 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 			// command sends - which is how the empty-flag audit learns which
 			// payload field a flag controls - a URL alone does not say whether
 			// it was written to with a PUT or a POST.
-			expectedLog: "############### PAYLOAD ###############\npayload sent to: PUT http://localhost:8001/api/v2/environments/docs-cmd-test-user-shared\nthis is the payload being sent: \n {\n    \"name\": \"test-environment\",\n    \"type\": \"K8S\",\n    \"description\": \"test-environment\",\n    \"include_scaling\": true,\n    \"require_provenance\": true\n}\n",
+			expectedLog: "############### PAYLOAD ###############\npayload sent to: PUT " + suite.fakeService.ResolveURL(testEnvironmentPath) + "\nthis is the payload being sent: \n {\n    \"name\": \"test-environment\",\n    \"type\": \"K8S\",\n    \"description\": \"test-environment\",\n    \"include_scaling\": true,\n    \"require_provenance\": true\n}\n",
 		},
 		{
 			name: "GET request with debug does not log non-existent payload",
 			params: &RequestParams{
 				Method: http.MethodGet,
-				URL:    "https://app.kosli.com/api/v2/environments/cyber-dojo",
+				URL:    suite.fakeService.ResolveURL(testEnvironmentPath),
 				DryRun: false,
 			},
 		},
