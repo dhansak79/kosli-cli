@@ -145,8 +145,13 @@ func newAttestGithubPRCmd(out io.Writer) *cobra.Command {
 
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.retriever = ghUtils.NewGithubRetrieverFunc(githubFlagsValues.Token, githubFlagsValues.BaseURL,
-				githubFlagsValues.Org, o.repoName, global.Debug)
+			o.retriever = ghUtils.NewGithubRetrieverFunc(ghUtils.GithubConfig{
+				Token:      githubFlagsValues.Token,
+				BaseURL:    githubFlagsValues.BaseURL,
+				Org:        githubFlagsValues.Org,
+				Repository: o.repoName,
+				Debug:      global.Debug,
+			})
 			return o.run(args)
 		},
 	}
