@@ -98,7 +98,10 @@ func newCETaskConfig(t *testing.T, serverURL string, viaReportTask bool) *sonar.
 		ceTaskURL = ""
 	}
 	// The revision is the CI commit the command defaults to, which this path ignores.
-	return sonar.NewSonarConfig("tok", dir, ceTaskURL, "", "", revRevision, "", "", 5)
+	return &sonar.SonarConfig{
+		APIToken: "tok", WorkingDir: dir, CETaskURL: ceTaskURL,
+		Revision: revRevision, MaxWait: 5,
+	}
 }
 
 // SonarCloud refuses api/project_analyses/search for a short-lived branch, and lists
