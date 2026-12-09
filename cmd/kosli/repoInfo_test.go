@@ -13,7 +13,13 @@ func TestMergeGitRepoInfo(t *testing.T) {
 	tests := slices.Concat(repoInfoFlagCases(), repoInfoOverrideCases(), repoInfoFallbackCases())
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := mergeGitRepoInfo(tt.base, tt.repoID, tt.repoName, tt.repoURL, tt.repoProvider, tt.repoNameExplicit)
+			result := mergeGitRepoInfo(tt.base, repoInfoOverrides{
+				id:           tt.repoID,
+				name:         tt.repoName,
+				url:          tt.repoURL,
+				provider:     tt.repoProvider,
+				nameExplicit: tt.repoNameExplicit,
+			})
 			if tt.wantNil {
 				assert.Nil(t, result)
 				return

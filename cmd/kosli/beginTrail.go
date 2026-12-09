@@ -148,7 +148,13 @@ func (o *beginTrailOptions) run(args []string) error {
 	if err != nil {
 		logger.Warn("failed to get git repo info. %s", err.Error())
 	}
-	o.payload.GitRepoInfo = mergeGitRepoInfo(base, o.repoID, o.repoName, o.repoURL, o.repoProvider, o.repoNameExplicit)
+	o.payload.GitRepoInfo = mergeGitRepoInfo(base, repoInfoOverrides{
+		id:           o.repoID,
+		name:         o.repoName,
+		url:          o.repoURL,
+		provider:     o.repoProvider,
+		nameExplicit: o.repoNameExplicit,
+	})
 
 	// process external urls
 	o.payload.ExternalURLs, err = processExternalURLs(o.externalURLs, o.externalFingerprints)
