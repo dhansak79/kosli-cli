@@ -7,6 +7,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type trailFixture struct {
+	flow string
+	name string
+}
+
 // CreateFlow creates a flow on the server
 func CreateFlow(flowName string, t *testing.T) {
 	t.Helper()

@@ -9,22 +9,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type attestationFixture struct {
+	name      string
+	compliant bool
+}
+
 // CreateDecisionAttestation records a decision attestation against a trail.
-func CreateDecisionAttestation(flowName, trailName, controlID, attestationName string, compliant bool, t *testing.T) {
+func CreateDecisionAttestation(trail trailFixture, controlID string, fixture attestationFixture, t *testing.T) {
 	t.Helper()
 	o := &attestDecisionOptions{
 		CommonAttestationOptions: &CommonAttestationOptions{
-			flowName:                flowName,
-			trailName:               trailName,
+			flowName:                trail.flow,
+			trailName:               trail.name,
 			fingerprintOptions:      &fingerprintOptions{},
-			attestationNameTemplate: attestationName,
+			attestationNameTemplate: fixture.name,
 		},
 		payload: DecisionAttestationPayload{
 			CommonAttestationPayload: &CommonAttestationPayload{},
 			TypeName:                 "decision",
 			Control:                  controlID,
 			AttestationData: DecisionAttestationData{
-				Compliant: compliant,
+				Compliant: fixture.compliant,
 			},
 		},
 	}
@@ -32,20 +37,20 @@ func CreateDecisionAttestation(flowName, trailName, controlID, attestationName s
 	require.NoError(t, err, "decision attestation should be created without error")
 }
 
-func CreateGenericArtifactAttestation(flowName, trailName, fingerprint, attestationName string, compliant bool, t *testing.T) {
+func CreateGenericArtifactAttestation(trail trailFixture, fingerprint string, fixture attestationFixture, t *testing.T) {
 	t.Helper()
 	o := &attestGenericOptions{
 		CommonAttestationOptions: &CommonAttestationOptions{
-			flowName:                flowName,
-			trailName:               trailName,
+			flowName:                trail.flow,
+			trailName:               trail.name,
 			fingerprintOptions:      &fingerprintOptions{},
-			attestationNameTemplate: attestationName,
+			attestationNameTemplate: fixture.name,
 		},
 		payload: GenericAttestationPayload{
 			CommonAttestationPayload: &CommonAttestationPayload{
 				ArtifactFingerprint: fingerprint,
 			},
-			Compliant: compliant,
+			Compliant: fixture.compliant,
 		},
 	}
 	err := o.run([]string{})

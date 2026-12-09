@@ -32,8 +32,11 @@ func (suite *GetAttestationTypeCommandTestSuite) SetupTest() {
 	CreateCustomAttestationType(suite.attestationTypeName, "testdata/person-schema.json", []string{".age > 21"}, suite.T())
 	CreateCustomAttestationType(suite.archivedTypeName, "testdata/person-schema.json", []string{".age < 21"}, suite.T())
 	ArchiveCustomAttestationType(suite.archivedTypeName, suite.T())
-	CreateCustomAttestationTypeWithSummary(suite.summaryTypeName, "testdata/person-schema.json", []string{".age > 21"},
-		`[{"name":"Age","expression":".age"},{"name":"Name","expression":".name"}]`, suite.T())
+	CreateCustomAttestationTypeWithSummary(suite.summaryTypeName, attestationTypeFixture{
+		schemaFilePath: "testdata/person-schema.json",
+		jqEvaluators:   []string{".age > 21"},
+		summaryJSON:    `[{"name":"Age","expression":".age"},{"name":"Name","expression":".name"}]`,
+	}, suite.T())
 }
 
 func (suite *GetAttestationTypeCommandTestSuite) TestGetAttestationTypeCmd() {

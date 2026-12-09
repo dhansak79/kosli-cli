@@ -39,7 +39,8 @@ func (suite *AttestCustomCommandTestSuite) SetupTest() {
 
 	CreateCustomAttestationType(suite.typeName, suite.schemaFilePath, suite.jqRules, suite.T())
 	CreateFlow(suite.flowName, suite.T())
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.artifactFingerprint, "file1", suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: suite.artifactFingerprint}, suite.T())
 }
 
 func (suite *AttestCustomCommandTestSuite) TestAttestCustomCmd() {

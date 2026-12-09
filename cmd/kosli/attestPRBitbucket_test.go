@@ -47,7 +47,8 @@ func (suite *AttestBitbucketPRCommandTestSuite) SetupTest() {
 	suite.defaultKosliArguments = fmt.Sprintf(" --flow %s --trail %s --repo-root %s --host %s --org %s --api-token %s", suite.flowName, suite.trailName, suite.tmpDir, global.Host, global.Org, global.ApiToken)
 	CreateFlowWithTemplate(suite.flowName, "testdata/valid_template.yml", suite.T())
 	BeginTrail(suite.trailName, suite.flowName, "", suite.T())
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.artifactFingerprint, "file1", suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: suite.artifactFingerprint}, suite.T())
 }
 
 func (suite *AttestBitbucketPRCommandTestSuite) TearDownSuite() {

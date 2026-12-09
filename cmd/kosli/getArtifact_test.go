@@ -42,7 +42,8 @@ func (suite *GetArtifactCommandTestSuite) SetupTest() {
 	var err error
 	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.fingerprint, suite.artifactName, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "cli",
+		artifactFixture{name: suite.artifactName, fingerprint: suite.fingerprint}, suite.T())
 }
 
 func (suite *GetArtifactCommandTestSuite) TestGetArtifactCmd() {

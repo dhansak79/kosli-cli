@@ -176,8 +176,10 @@ func (suite *EvaluateTrailCommandTestSuite) TestEvaluateTrailEnrichment() {
 
 	BeginTrail(trailName, suite.flowName, "", suite.T())
 	CreateGenericTrailAttestation(suite.flowName, trailName, "bar", suite.T())
-	CreateArtifactOnTrail(suite.flowName, trailName, "cli", fingerprint, "file1", suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, trailName, fingerprint, "foo", true, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: fingerprint}, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: trailName}, fingerprint,
+		attestationFixture{name: "foo", compliant: true}, suite.T())
 
 	tests := []cmdTestCase{
 		{
@@ -205,8 +207,10 @@ func (suite *EvaluateTrailCommandTestSuite) TestEvaluateTrailRehydration() {
 
 	BeginTrail(trailName, suite.flowName, "", suite.T())
 	CreateGenericTrailAttestation(suite.flowName, trailName, "trail-att", suite.T())
-	CreateArtifactOnTrail(suite.flowName, trailName, "cli", fingerprint, "file1", suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, trailName, fingerprint, "art-att", true, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: fingerprint}, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: trailName}, fingerprint,
+		attestationFixture{name: "art-att", compliant: true}, suite.T())
 
 	tests := []cmdTestCase{
 		{
@@ -235,9 +239,12 @@ func (suite *EvaluateTrailCommandTestSuite) TestEvaluateTrailAttestationsFilter(
 	BeginTrail(trailName, suite.flowName, "", suite.T())
 	CreateGenericTrailAttestation(suite.flowName, trailName, "trail-att", suite.T())
 	CreateGenericTrailAttestation(suite.flowName, trailName, "trail-other", suite.T())
-	CreateArtifactOnTrail(suite.flowName, trailName, "cli", fingerprint, "file1", suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, trailName, fingerprint, "art-att", true, suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, trailName, fingerprint, "art-other", true, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: fingerprint}, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: trailName}, fingerprint,
+		attestationFixture{name: "art-att", compliant: true}, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: trailName}, fingerprint,
+		attestationFixture{name: "art-other", compliant: true}, suite.T())
 
 	tests := []cmdTestCase{
 		{
