@@ -185,30 +185,7 @@ type JUnitResults struct {
 }
 
 func ingestJunitDir(testResultsDir string) ([]*JUnitResults, []string, error) {
-	results := []*JUnitResults{}
-	var junitFilenames []string
-
-	var allSuites []junit.Suite
-	err := filepath.WalkDir(testResultsDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() && strings.HasSuffix(d.Name(), ".xml") {
-			suites, err := junit.IngestFile(path)
-			if err != nil {
-				if strings.Contains(err.Error(), "Decoder.CharsetReader is nil") {
-					return fmt.Errorf("failed to parse XML file %s: only UTF-8 encoding is supported. "+
-						"If this is not a JUnit results file, use --results-dir to specify the directory containing only JUnit XML files", path)
-				}
-				return fmt.Errorf("failed to parse XML file %s: %w", path, err)
-			}
-			if len(suites) > 0 {
-				allSuites = append(allSuites, suites...)
-				junitFilenames = append(junitFilenames, path)
-			}
-		}
-		return nil
-	})
+	allSuites, junitFilenames, err := readJunitSuites(testResultsDir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -217,11 +194,55 @@ func ingestJunitDir(testResultsDir string) ([]*JUnitResults, []string, error) {
 		return nil, nil, fmt.Errorf("no tests found in %s directory", testResultsDir)
 	}
 
-	for _, suite := range allSuites {
-		var timestamp float64
+	results, err := summarizeJunitSuites(allSuites)
+	if err != nil {
+		return nil, nil, err
+	}
+	return results, junitFilenames, nil
+}
+
+func readJunitSuites(testResultsDir string) ([]junit.Suite, []string, error) {
+	var junitFilenames []string
+
+	var allSuites []junit.Suite
+	err := filepath.WalkDir(testResultsDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() || !strings.HasSuffix(d.Name(), ".xml") {
+			return nil
+		}
+		suites, err := ingestJunitFile(path)
+		if err != nil {
+			return err
+		}
+		if len(suites) > 0 {
+			allSuites = append(allSuites, suites...)
+			junitFilenames = append(junitFilenames, path)
+		}
+		return nil
+	})
+	return allSuites, junitFilenames, err
+}
+
+func ingestJunitFile(path string) ([]junit.Suite, error) {
+	suites, err := junit.IngestFile(path)
+	if err == nil {
+		return suites, nil
+	}
+	if strings.Contains(err.Error(), "Decoder.CharsetReader is nil") {
+		return nil, fmt.Errorf("failed to parse XML file %s: only UTF-8 encoding is supported. "+
+			"If this is not a JUnit results file, use --results-dir to specify the directory containing only JUnit XML files", path)
+	}
+	return nil, fmt.Errorf("failed to parse XML file %s: %w", path, err)
+}
+
+func summarizeJunitSuites(suites []junit.Suite) ([]*JUnitResults, error) {
+	results := make([]*JUnitResults, 0, len(suites))
+	for _, suite := range suites {
 		timestamp, err := parseTimestamp(suite.Properties["timestamp"])
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		// The values in suite.Totals are based on the results of the tests in the suite and not in the header of the suite.
@@ -238,7 +259,7 @@ func ingestJunitDir(testResultsDir string) ([]*JUnitResults, []string, error) {
 		results = append(results, suiteResult)
 	}
 
-	return results, junitFilenames, nil
+	return results, nil
 }
 
 func parseTimestamp(timestampStr string) (float64, error) {
