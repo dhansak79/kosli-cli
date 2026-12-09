@@ -1,16 +1,9 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
 	"io"
-	"strconv"
-	"strings"
 
-	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/docgen"
-	"github.com/kosli-dev/cli/internal/evaluations"
-	"github.com/kosli-dev/cli/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -204,197 +197,13 @@ func newEvaluatePolicyCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *evaluatePolicyOptions) run(out io.Writer) error {
-	// Fetching a policy from a URL is on its way out, so this command does not
-	// offer it, though the older evaluate commands still do.
-	policyRefs := append(append([]string{}, o.paths...), o.oldPolicies...)
-	// Checked on resolved values, so a KOSLI_IDENTIFIER exported by a pipeline
-	// is refused next to --path rather than quietly winning or losing.
-	if o.identifier != "" && len(policyRefs) > 0 {
-		return fmt.Errorf("only one of --identifier or --path can be given")
-	}
-	if o.identifier == "" && len(policyRefs) == 0 {
-		return fmt.Errorf("one of --identifier or --path is required")
-	}
-	identifier, version, err := policyReference(o.identifier)
+	request, err := o.evaluationRequest()
 	if err != nil {
 		return err
 	}
-	for _, ref := range policyRefs {
-		if isRemotePolicyRef(ref) {
-			return fmt.Errorf("--path takes a file or a directory on this machine, not a URL")
-		}
-	}
-	// Publishing is admin-only and validated, so files from here would let
-	// whoever records a decision also write the policy behind it.
-	if o.control != "" && len(policyRefs) > 0 {
-		return fmt.Errorf("a decision can only be recorded from a published policy: " +
-			"publish it with 'kosli publish rego-policy', then evaluate it with --identifier")
-	}
-
-	// Refused before the request: a format refused where it is printed would
-	// leave a decision recorded, and a rerun would record a second.
-	if _, known := evaluatePolicyOutputs[o.output]; !known {
-		return fmt.Errorf("unsupported output format: %s. Valid formats are: [table, json]", o.output)
-	}
-
-	trails, err := parseTrailContexts(o.contexts)
-	if err != nil {
-		return err
-	}
-
-	decision, err := o.decision()
-	if err != nil {
-		return err
-	}
-
-	evaluation, err := awaitServerEvaluation(serverEvaluation{
-		identifier: identifier,
-		version:    version,
-		policyRefs: policyRefs,
-		params:     o.params,
-		trails:     trails,
-		decision:   decision,
-	})
+	evaluation, err := awaitServerEvaluation(request)
 	if err != nil || evaluation == nil {
 		return err
 	}
 	return printEvaluation(out, evaluation, o.output, o.assert)
-}
-
-// policyReference splits --identifier into the policy's identifier and the
-// version it pins, 0 for none. An identifier cannot contain '@', so the first
-// one starts the version.
-func policyReference(value string) (string, int64, error) {
-	identifier, suffix, pinned := strings.Cut(value, "@")
-	if !pinned {
-		return value, 0, nil
-	}
-	digits, prefixed := strings.CutPrefix(suffix, "v")
-	version, err := strconv.ParseInt(digits, 10, 64)
-	// Compared back to its digits, so "+2" and "02" are refused too.
-	if identifier == "" || !prefixed || err != nil || version < 1 ||
-		strconv.FormatInt(version, 10) != digits {
-		return "", 0, fmt.Errorf(
-			"invalid policy reference '%s': expected <identifier> or <identifier>@v<n>", value)
-	}
-	return identifier, version, nil
-}
-
-// printEvaluation echoes the evaluation as the server gave it, so the policy's
-// outputs stay under result.outputs and cannot clash with the fields beside
-// them. The table is a summary of it.
-func printEvaluation(out io.Writer, evaluation *evaluations.Evaluation, format string, assertOnDeny bool) error {
-	if format == "json" {
-		if err := output.PrintJson(evaluation.Raw, out, 0); err != nil {
-			return err
-		}
-		if assertOnDeny && !evaluation.Result.Allow {
-			return fmt.Errorf("policy denied")
-		}
-		return nil
-	}
-
-	verdict := serverVerdict(evaluation.Result)
-	summary := map[string]any{"allow": verdict.Allow, "violations": violationsOrEmpty(verdict.Violations)}
-	if violations, ok := verdict.Outputs["violations"]; ok {
-		summary["violations"] = violations
-	}
-	if evaluation.Policy != nil {
-		summary["policy"] = evaluation.Policy
-	}
-	if evaluation.DecisionAttestationID != "" {
-		summary["decision_attestation_id"] = evaluation.DecisionAttestationID
-	}
-	raw, err := json.Marshal(summary)
-	if err != nil {
-		return err
-	}
-	return printEvaluateResultAsTableFn(assertOnDeny)(string(raw), out, 0)
-}
-
-// decision resolves where the outcome is recorded, or nil where none was
-// asked for. The flags are read as resolved values rather than as flags the
-// caller typed, so KOSLI_FLOW and KOSLI_TRAIL satisfy the destination too.
-func (o *evaluatePolicyOptions) decision() (*evaluations.Decision, error) {
-	if o.control == "" {
-		// Accepting these silently would look like a decision was recorded.
-		if given := namedDecisionFlags(o.name, o.fingerprint); given != "" {
-			return nil, fmt.Errorf("%s records a decision, so it needs --control", given)
-		}
-		// --flow and --trail are not refused with them: a pipeline sets those
-		// for every command it runs, and without a control they name nothing.
-		return nil, nil
-	}
-
-	var missing []string
-	if o.flowName == "" {
-		missing = append(missing, "--flow")
-	}
-	if o.trailName == "" {
-		missing = append(missing, "--trail")
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf(
-			"a decision is recorded in a trail, so --control needs %s "+
-				"(set as flags, or as KOSLI_FLOW and KOSLI_TRAIL)",
-			strings.Join(missing, " and "))
-	}
-
-	// A malformed fingerprint is ours to catch; one that names no artifact is
-	// the API's.
-	if o.fingerprint != "" {
-		if err := digest.ValidateDigest(o.fingerprint); err != nil {
-			return nil, err
-		}
-	}
-
-	name := o.name
-	if name == "" {
-		name = o.control + "-decision"
-	}
-
-	return &evaluations.Decision{
-		Control:     o.control,
-		Name:        name,
-		Flow:        o.flowName,
-		Trail:       o.trailName,
-		Fingerprint: o.fingerprint,
-	}, nil
-}
-
-var evaluatePolicyOutputs = map[string]bool{"table": true, "json": true}
-
-// namedDecisionFlags names the decision flags that were given, so a refusal
-// speaks of what was typed.
-func namedDecisionFlags(name, fingerprint string) string {
-	var given []string
-	if name != "" {
-		given = append(given, "--name")
-	}
-	if fingerprint != "" {
-		given = append(given, "--fingerprint")
-	}
-	return strings.Join(given, " and ")
-}
-
-// parseTrailContexts reads the --context values as trail references, keeping
-// the order they were given in. `trail` is the only kind of context there is
-// today; the key is spelled out so another kind can be added without a second
-// flag.
-func parseTrailContexts(values []string) ([]evaluations.TrailRef, error) {
-	trails := make([]evaluations.TrailRef, 0, len(values))
-	for _, value := range values {
-		kind, reference, found := strings.Cut(value, "=")
-		if !found || kind != "trail" {
-			return nil, fmt.Errorf("--context %q is not a context this command knows; "+
-				"expected trail=<flow>/<trail>", value)
-		}
-		flow, trail, found := strings.Cut(reference, "/")
-		if !found || flow == "" || trail == "" || strings.Contains(trail, "/") {
-			return nil, fmt.Errorf("--context %q does not name a trail; "+
-				"expected trail=<flow>/<trail>", value)
-		}
-		trails = append(trails, evaluations.TrailRef{Flow: flow, Trail: trail})
-	}
-	return trails, nil
 }
