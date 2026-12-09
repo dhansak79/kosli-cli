@@ -127,7 +127,7 @@ func (suite *KubeTestSuite) checkPodCollection(tc podCollectionCase) {
 }
 
 func (suite *KubeTestSuite) assertPodCollection(tc podCollectionCase, actual []*comparablePodData) {
-	if len(tc.want) > 0 {
+	if tc.want != nil {
 		require.Equal(suite.T(), tc.want, actual, fmt.Sprintf("want: %v -- got: %v", tc.want, actual))
 	} else if len(tc.wantSubset) > 0 {
 		require.Subset(suite.T(), actual, tc.wantSubset)
