@@ -2,6 +2,8 @@
 [![Static Badge](https://img.shields.io/badge/provenance-blue?style=plastic&link=https%3A%2F%2Fapp.kosli.com%2Fkosli-public%2Fflows%2Fcli-release%2Ftrails%2F)](https://app.kosli.com/kosli-public/flows/cli-release/trails/)
 [![Main](https://github.com/kosli-dev/cli/actions/workflows/main.yml/badge.svg)](https://github.com/kosli-dev/cli/actions/workflows/main.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CodeScene Average Code Health](https://codescene.io/projects/88875/status-badges/average-code-health)](https://codescene.io/projects/88875)
+[![CodeScene Hotspot Code Health](https://codescene.io/projects/88875/status-badges/hotspot-code-health)](https://codescene.io/projects/88875)
 
 # Kosli CLI
 
