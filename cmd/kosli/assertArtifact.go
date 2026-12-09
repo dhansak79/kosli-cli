@@ -147,7 +147,7 @@ func newAssertArtifactCmd(out io.Writer) *cobra.Command {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
 
-			err = ValidateArtifactArg(args, o.fingerprintOptions.artifactType, o.fingerprint, false)
+			err = o.fingerprintOptions.validateArtifactArg(args, o.fingerprint, false)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}

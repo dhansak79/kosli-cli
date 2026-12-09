@@ -136,7 +136,7 @@ func newAttestGithubPRCmd(out io.Writer) *cobra.Command {
 				return err
 			}
 
-			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)
+			err = o.fingerprintOptions.validateAttestationArtifactArg(args, o.payload.ArtifactFingerprint)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
