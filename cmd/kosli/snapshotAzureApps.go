@@ -127,36 +127,7 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 		Long:    snapshotAzureAppsLongDesc,
 		Example: snapshotAzureAppsExample,
 		Args:    cobra.ExactArgs(1),
-		PreRunE: func(cmd *cobra.Command, args []string) error {
-			err := RequireGlobalFlags(global, []string{"Org", "ApiToken"})
-			if err != nil {
-				return errorBeforePrintingUsageUnlessLogin(cmd, err)
-			}
-
-			for _, pair := range [][]string{
-				{"include", "exclude"},
-				{"include", "exclude-regex"},
-				{"include-regex", "exclude"},
-				{"include-regex", "exclude-regex"},
-			} {
-				if err := MuXRequiredFlags(cmd, pair, false); err != nil {
-					return err
-				}
-			}
-			if err := o.appsFilter.Validate(); err != nil {
-				return err
-			}
-
-			if o.azureStaticCredentials.DigestsSource != "acr" && o.azureStaticCredentials.DigestsSource != "logs" {
-				return fmt.Errorf("invalid value for --digests-source flag. Valid values are 'acr' and 'logs'")
-			}
-
-			if _, err := o.azureStaticCredentials.CloudConfiguration(); err != nil {
-				return err
-			}
-
-			return nil
-		},
+		PreRunE: o.validate,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(args)
 		},
@@ -187,6 +158,37 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 	}
 
 	return cmd
+}
+
+func (o *snapshotAzureAppsOptions) validate(cmd *cobra.Command, _ []string) error {
+	err := RequireGlobalFlags(global, []string{"Org", "ApiToken"})
+	if err != nil {
+		return errorBeforePrintingUsageUnlessLogin(cmd, err)
+	}
+
+	for _, pair := range [][]string{
+		{"include", "exclude"},
+		{"include", "exclude-regex"},
+		{"include-regex", "exclude"},
+		{"include-regex", "exclude-regex"},
+	} {
+		if err := MuXRequiredFlags(cmd, pair, false); err != nil {
+			return err
+		}
+	}
+	if err := o.appsFilter.Validate(); err != nil {
+		return err
+	}
+
+	if o.azureStaticCredentials.DigestsSource != "acr" && o.azureStaticCredentials.DigestsSource != "logs" {
+		return fmt.Errorf("invalid value for --digests-source flag. Valid values are 'acr' and 'logs'")
+	}
+
+	if _, err := o.azureStaticCredentials.CloudConfiguration(); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (o *snapshotAzureAppsOptions) run(args []string) error {

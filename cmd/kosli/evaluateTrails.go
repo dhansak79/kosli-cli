@@ -126,13 +126,9 @@ func (o *evaluateTrailsOptions) run(out io.Writer, args []string) error {
 		return evaluateServerSide(out, &o.commonEvaluateOptions, refs)
 	}
 
-	var trails []any
-	for _, trailName := range args {
-		trailData, err := fetchAndEnrichTrail(o.flowName, trailName, o.attestations)
-		if err != nil {
-			return err
-		}
-		trails = append(trails, trailData)
+	trails, err := o.fetchTrails(args)
+	if err != nil {
+		return err
 	}
 
 	params, err := parseParams(o.params)
@@ -145,4 +141,16 @@ func (o *evaluateTrailsOptions) run(out io.Writer, args []string) error {
 	}
 
 	return o.evaluateLocally(out, input, params)
+}
+
+func (o *evaluateTrailsOptions) fetchTrails(names []string) ([]any, error) {
+	var trails []any
+	for _, trailName := range names {
+		trailData, err := fetchAndEnrichTrail(o.flowName, trailName, o.attestations)
+		if err != nil {
+			return nil, err
+		}
+		trails = append(trails, trailData)
+	}
+	return trails, nil
 }
