@@ -78,7 +78,8 @@ func TestDoKeepsTheTransportErrorWhenRetriesRunOut(t *testing.T) {
 // The retained status lets callers distinguish an HTTP error from a transport error.
 func TestGivingUpKeepsTheLastStatusForCallers(t *testing.T) {
 	_, answered := giveUpErrorHandler(&http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil, 3)
-	_, unanswered := giveUpErrorHandler(nil, errors.New("connection refused"), 3)
+	transportErr := errors.New("connection refused")
+	_, unanswered := giveUpErrorHandler(nil, transportErr, 3)
 
 	var gaveUp *GaveUpError
 	require.ErrorAs(t, answered, &gaveUp)
@@ -87,4 +88,5 @@ func TestGivingUpKeepsTheLastStatusForCallers(t *testing.T) {
 	require.ErrorAs(t, unanswered, &gaveUp)
 	require.Zero(t, gaveUp.Status)
 	require.EqualError(t, unanswered, "giving up after 3 attempt(s): connection refused")
+	require.ErrorIs(t, unanswered, transportErr)
 }

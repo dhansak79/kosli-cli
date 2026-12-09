@@ -1,9 +1,11 @@
 package requests
 
 import (
+	"io"
+	"mime"
+	"mime/multipart"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,16 +14,39 @@ import (
 func TestCreateMultipartRequestBody(t *testing.T) {
 	field := FormItem{Type: "field", FieldName: "data", Content: "some text"}
 	t.Run("one field", func(t *testing.T) {
-		contentType, _, _, err := createMultipartRequestBody([]FormItem{field})
-		require.NoError(t, err)
-		require.True(t, strings.HasPrefix(contentType, "multipart/form-data; boundary="))
+		form := readTestMultipartForm(t, []FormItem{field})
+		require.Equal(t, []string{`"some text"`}, form.Value["data"])
+		require.Empty(t, form.File)
 	})
 	t.Run("a field and a file", func(t *testing.T) {
-		file := FormItem{Type: "file", FieldName: "upload", Content: multipartFixturePath(t)}
-		contentType, _, _, err := createMultipartRequestBody([]FormItem{field, file})
+		path := multipartFixturePath(t)
+		file := FormItem{Type: "file", FieldName: "upload", Content: path}
+		form := readTestMultipartForm(t, []FormItem{field, file})
+
+		require.Equal(t, []string{`"some text"`}, form.Value["data"])
+		require.Len(t, form.File["upload"], 1)
+		attachment := form.File["upload"][0]
+		require.Equal(t, filepath.Base(path), attachment.Filename)
+		reader, err := attachment.Open()
 		require.NoError(t, err)
-		require.True(t, strings.HasPrefix(contentType, "multipart/form-data; boundary="))
+		t.Cleanup(func() { _ = reader.Close() })
+		content, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.Equal(t, "multipart fixture", string(content))
 	})
+}
+
+func readTestMultipartForm(t *testing.T, items []FormItem) *multipart.Form {
+	t.Helper()
+	contentType, body, _, err := createMultipartRequestBody(items)
+	require.NoError(t, err)
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	require.NoError(t, err)
+	require.Equal(t, "multipart/form-data", mediaType)
+	form, err := multipart.NewReader(body, params["boundary"]).ReadForm(4096)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = form.RemoveAll() })
+	return form
 }
 
 func TestCreateMultipartRequestBodyRejectsInvalidItems(t *testing.T) {
@@ -30,6 +55,7 @@ func TestCreateMultipartRequestBodyRejectsInvalidItems(t *testing.T) {
 		item FormItem
 	}{
 		{name: "missing file", item: FormItem{Type: "file", FieldName: "upload", Content: filepath.Join(t.TempDir(), "missing.txt")}},
+		{name: "file content is not a path", item: FormItem{Type: "file", FieldName: "upload", Content: []byte("data")}},
 		{name: "unsupported field content", item: FormItem{Type: "field", FieldName: "data", Content: make(chan string)}},
 		// A misspelled form item type must fail rather than silently drop the part.
 		{name: "unknown item type", item: FormItem{Type: "file_bytes", FieldName: "attachment_file", Content: "a/path"}},
