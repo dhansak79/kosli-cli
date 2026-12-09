@@ -159,6 +159,18 @@ func TestPayloadOutputPreservesUnformattedBody(t *testing.T) {
 	require.Equal(t, body, string(restored))
 }
 
+func TestPayloadOutputLogsUnformattedMultipartFields(t *testing.T) {
+	req, err := http.NewRequest(http.MethodPut, requestTestURL, nil)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=fixture")
+	client, output := newOutputClient(t, false)
+
+	err = client.PayloadOutput(req, map[string]any{"data": []byte("plain-text field")}, "request payload")
+
+	require.NoError(t, err)
+	require.Equal(t, "request payload\nField: data, Value: plain-text field\n", output.String())
+}
+
 func TestPayloadOutputReportsBodyReadErrors(t *testing.T) {
 	reader := iotest.ErrReader(errors.New("request body read failed"))
 	req, err := http.NewRequest(http.MethodPut, requestTestURL, reader)
