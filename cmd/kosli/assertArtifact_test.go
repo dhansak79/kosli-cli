@@ -87,9 +87,11 @@ func (suite *AssertArtifactCommandTestSuite) SetupTest() {
 	suite.fingerprint3, err = GetSha256Digest(suite.artifact3Path, fingerprintOptions, logger)
 	CreateFlow(suite.flowName3, suite.T())
 	BeginTrail(suite.trailName, suite.flowName3, "", suite.T())
-	CreateArtifactOnTrail(suite.flowName3, suite.trailName, "cli", suite.fingerprint3, suite.artifactName3, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName3, name: suite.trailName}, "cli",
+		artifactFixture{name: suite.artifactName3, fingerprint: suite.fingerprint3}, suite.T())
 	require.NoError(suite.T(), err)
-	CreateGenericArtifactAttestation(suite.flowName3, suite.trailName, suite.fingerprint3, "failing-attestation", false, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName3, name: suite.trailName}, suite.fingerprint3,
+		attestationFixture{name: "failing-attestation", compliant: false}, suite.T())
 	require.NoError(suite.T(), err)
 
 	// Setup for for_control policy evaluation tests
@@ -112,13 +114,16 @@ func (suite *AssertArtifactCommandTestSuite) SetupTest() {
 	BeginTrail(suite.trailNameNoDecision, suite.flowNameForControl, "", suite.T())
 	suite.fingerprint4, err = GetSha256Digest(suite.artifact4Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
-	CreateArtifactOnTrail(suite.flowNameForControl, suite.trailNameNoDecision, "cli", suite.fingerprint4, "arti-no-decision", suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowNameForControl, name: suite.trailNameNoDecision}, "cli",
+		artifactFixture{name: "arti-no-decision", fingerprint: suite.fingerprint4}, suite.T())
 
 	BeginTrail(suite.trailNameBadDecision, suite.flowNameForControl, "", suite.T())
 	suite.fingerprint5, err = GetSha256Digest(suite.artifact5Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
-	CreateArtifactOnTrail(suite.flowNameForControl, suite.trailNameBadDecision, "cli", suite.fingerprint5, "arti-bad-decision", suite.T())
-	CreateDecisionAttestation(suite.flowNameForControl, suite.trailNameBadDecision, suite.controlIdentifier, "decision", false, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowNameForControl, name: suite.trailNameBadDecision}, "cli",
+		artifactFixture{name: "arti-bad-decision", fingerprint: suite.fingerprint5}, suite.T())
+	CreateDecisionAttestation(trailFixture{flow: suite.flowNameForControl, name: suite.trailNameBadDecision}, suite.controlIdentifier,
+		attestationFixture{name: "decision", compliant: false}, suite.T())
 }
 
 func (suite *AssertArtifactCommandTestSuite) TestAssertArtifactCmd() {

@@ -64,7 +64,8 @@ func (suite *AttestGithubPRCommandTestSuite) SetupTest() {
 	suite.defaultKosliArguments = fmt.Sprintf(" --github-token fake --flow %s --trail %s --repo-root ../.. --host %s --org %s --api-token %s", suite.flowName, suite.trailName, global.Host, global.Org, global.ApiToken)
 	CreateFlowWithTemplate(suite.flowName, "testdata/valid_template.yml", suite.T())
 	BeginTrail(suite.trailName, suite.flowName, "", suite.T())
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.artifactFingerprint, "file1", suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "cli",
+		artifactFixture{name: "file1", fingerprint: suite.artifactFingerprint}, suite.T())
 }
 
 func (suite *AttestGithubPRCommandTestSuite) TearDownTest() {

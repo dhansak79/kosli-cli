@@ -51,7 +51,8 @@ func (suite *LogEnvironmentCommandTestSuite) SetupTest() {
 		"GITHUB_REPOSITORY":    suite.repoName,
 		"GITHUB_REPOSITORY_ID": "1234567890",
 	}, suite.T())
-	CreateArtifactOnTrail(suite.flowName, "trail-1", "backend", suite.fingerprint, suite.firstArtifactPath, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: "trail-1"}, "backend",
+		artifactFixture{name: suite.firstArtifactPath, fingerprint: suite.fingerprint}, suite.T())
 
 	suite.secondRepoName = "other/repo"
 	SetEnvVars(map[string]string{
@@ -61,7 +62,8 @@ func (suite *LogEnvironmentCommandTestSuite) SetupTest() {
 	}, suite.T())
 	suite.secondFingerprint, err = GetSha256Digest(suite.secondArtifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
-	CreateArtifactOnTrail(suite.flowName, "trail-2", "frontend", suite.secondFingerprint, suite.secondArtifactPath, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: "trail-2"}, "frontend",
+		artifactFixture{name: suite.secondArtifactPath, fingerprint: suite.secondFingerprint}, suite.T())
 	CreateEnv(global.Org, suite.eventsEnvName, "server", suite.T())
 }
 

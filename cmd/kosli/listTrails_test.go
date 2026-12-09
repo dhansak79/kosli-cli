@@ -38,7 +38,8 @@ func (suite *ListTrailsCommandTestSuite) SetupTest() {
 	suite.defaultKosliArguments = fmt.Sprintf(" --host %s --org %s --api-token %s", global.Host, global.Org, global.ApiToken)
 	CreateFlowWithTemplate(suite.flowName, "testdata/valid_template.yml", suite.T())
 	BeginTrail(suite.trailName, suite.flowName, "", suite.T())
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "artifact", suite.fingerprint, "artifact-name", suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "artifact",
+		artifactFixture{name: "artifact-name", fingerprint: suite.fingerprint}, suite.T())
 	TagFlow(suite.flowName, suite.flowTagKey, suite.flowTagValue, suite.T())
 
 	// Second flow for the acme org

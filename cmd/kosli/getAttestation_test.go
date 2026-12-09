@@ -42,10 +42,13 @@ func (suite *GetAttestationCommandTestSuite) SetupTest() {
 	var err error
 	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
-	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.fingerprint, suite.artifactName, suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, suite.trailName, suite.fingerprint, "first-artifact-attestation", true, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName, name: suite.trailName}, "cli",
+		artifactFixture{name: suite.artifactName, fingerprint: suite.fingerprint}, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: suite.trailName}, suite.fingerprint,
+		attestationFixture{name: "first-artifact-attestation", compliant: true}, suite.T())
 	CreateGenericTrailAttestation(suite.flowName, suite.trailName, "first-trail-attestation", suite.T())
-	CreateGenericArtifactAttestation(suite.flowName, suite.trailName, suite.fingerprint, "second-artifact-attestation", true, suite.T())
+	CreateGenericArtifactAttestation(trailFixture{flow: suite.flowName, name: suite.trailName}, suite.fingerprint,
+		attestationFixture{name: "second-artifact-attestation", compliant: true}, suite.T())
 	CreateGenericTrailAttestation(suite.flowName, suite.trailName, "second-trail-attestation", suite.T())
 
 	suite.attestationId = GetAttestationId(suite.flowName, suite.trailName, "first-trail-attestation", suite.T())

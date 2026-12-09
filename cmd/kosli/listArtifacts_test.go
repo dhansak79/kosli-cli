@@ -48,7 +48,8 @@ func (suite *ListArtifactsCommandTestSuite) SetupTest() {
 		"GITHUB_REPOSITORY":    suite.repoName,
 		"GITHUB_REPOSITORY_ID": "1234567890",
 	}, suite.T())
-	CreateArtifactOnTrail(suite.flowName2, "trail-1", "backend", suite.fingerprint, suite.artifactName, suite.T())
+	CreateArtifactOnTrail(trailFixture{flow: suite.flowName2, name: "trail-1"}, "backend",
+		artifactFixture{name: suite.artifactName, fingerprint: suite.fingerprint}, suite.T())
 }
 
 func (suite *ListArtifactsCommandTestSuite) TearDownTest() {
