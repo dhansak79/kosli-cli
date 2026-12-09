@@ -49,6 +49,15 @@ func trustFakeRegistry(t *testing.T, srv *httptest.Server) {
 // TestOciSha256RejectsNonSha256RegistryDigest covers a registry answering with
 // an algorithm other than sha256. go-digest accepts sha384 and sha512, so
 // without an explicit check the digest string cannot be split as assumed.
+func TestOciSha256RejectsInvalidImageReferences(t *testing.T) {
+	got, err := OciSha256Anonymous("invalid image name")
+	require.ErrorContains(t, err, "failed to parse image reference for //invalid image name")
+	require.Empty(t, got)
+	got, err = OciSha256Anonymous(" ")
+	require.ErrorContains(t, err, "The artifact name is ' '")
+	require.Empty(t, got)
+}
+
 func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 	for _, tc := range []struct {
 		algorithm     string
