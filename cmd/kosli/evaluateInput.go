@@ -142,7 +142,7 @@ func (o *evaluateInputOptions) run(out io.Writer, in io.Reader) error {
 		return err
 	}
 
-	return evaluateAndPrintResult(out, o.policyRef, input, o.output, o.showInput, params, o.assertOnDeny(), o.outputRules)
+	return o.evaluateLocally(out, input, params)
 }
 
 func loadInputFromFile(filePath string) (result map[string]any, err error) {
