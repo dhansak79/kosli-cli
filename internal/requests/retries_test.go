@@ -1,6 +1,7 @@
 package requests
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -12,6 +13,16 @@ import (
 	"github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRetryPolicyHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	retry, err := customCheckRetry(ctx, &http.Response{StatusCode: http.StatusConflict}, nil)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, retry)
+}
 
 func TestDoRetriesConflictAndServerError(t *testing.T) {
 	cases := []struct {

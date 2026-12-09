@@ -37,11 +37,12 @@ func TestDoReturnsSuccessfulResponse(t *testing.T) {
 
 func TestDoReportsAPIError(t *testing.T) {
 	cases := []struct {
-		name    string
-		method  string
-		status  int
-		body    string
-		message string
+		name             string
+		method           string
+		status           int
+		body             string
+		message          string
+		hasServerMessage bool
 	}{
 		{
 			name: "204 has no answer body", method: http.MethodDelete, status: http.StatusNoContent,
@@ -53,12 +54,18 @@ func TestDoReportsAPIError(t *testing.T) {
 		},
 		{
 			name: "404 with a message", method: http.MethodGet, status: http.StatusNotFound,
-			body: `{"message": "resource not found"}`, message: "resource not found",
+			body: `{"message": "resource not found"}`, message: "resource not found", hasServerMessage: true,
+		},
+		{
+			name: "404 with request detail after the message", method: http.MethodGet, status: http.StatusNotFound,
+			body:    `{"message":"resource not found. You have requested a missing resource"}`,
+			message: "resource not found. ", hasServerMessage: true,
 		},
 		{
 			name: "400 with validation errors", method: http.MethodGet, status: http.StatusBadRequest,
-			body:    `{"message": "Input payload validation failed", "errors": [{"name":"'123foo' does not match '^[a-zA-Z][a-zA-Z0-9\\-]*$'"}]}`,
-			message: "Input payload validation failed: [map[name:'123foo' does not match '^[a-zA-Z][a-zA-Z0-9\\-]*$']]",
+			body:             `{"message": "Input payload validation failed", "errors": [{"name":"'123foo' does not match '^[a-zA-Z][a-zA-Z0-9\\-]*$'"}]}`,
+			message:          "Input payload validation failed: [map[name:'123foo' does not match '^[a-zA-Z][a-zA-Z0-9\\-]*$']]",
+			hasServerMessage: true,
 		},
 		{
 			name: "400 with no message", method: http.MethodGet, status: http.StatusBadRequest,
@@ -86,6 +93,7 @@ func TestDoReportsAPIError(t *testing.T) {
 			var apiError *APIError
 			require.ErrorAs(t, err, &apiError)
 			require.Equal(t, tc.status, apiError.StatusCode)
+			require.Equal(t, tc.hasServerMessage, apiError.HasServerMessage)
 			require.EqualError(t, err, tc.message)
 		})
 	}

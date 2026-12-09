@@ -55,6 +55,7 @@ func TestCreateMultipartRequestBodyRejectsInvalidItems(t *testing.T) {
 		item FormItem
 	}{
 		{name: "missing file", item: FormItem{Type: "file", FieldName: "upload", Content: filepath.Join(t.TempDir(), "missing.txt")}},
+		{name: "directory supplied as a file", item: FormItem{Type: "file", FieldName: "upload", Content: t.TempDir()}},
 		{name: "file content is not a path", item: FormItem{Type: "file", FieldName: "upload", Content: []byte("data")}},
 		{name: "unsupported field content", item: FormItem{Type: "field", FieldName: "data", Content: make(chan string)}},
 		// A misspelled form item type must fail rather than silently drop the part.
