@@ -256,7 +256,17 @@ func (o *attestSonarOptions) run(args []string) error {
 		revision = ""
 	}
 
-	sc := sonar.NewSonarConfig(o.apiToken, o.workingDir, o.ceTaskURL, o.projectKey, o.serverURL, revision, o.pullRequest, o.branch, o.maxWait)
+	sc := &sonar.SonarConfig{
+		APIToken:    o.apiToken,
+		WorkingDir:  o.workingDir,
+		CETaskURL:   o.ceTaskURL,
+		ProjectKey:  o.projectKey,
+		ServerURL:   o.serverURL,
+		Revision:    revision,
+		PullRequest: o.pullRequest,
+		Branch:      o.branch,
+		MaxWait:     o.maxWait,
+	}
 
 	o.payload.SonarResults, err = sc.GetSonarResults(logger)
 	if err != nil {
