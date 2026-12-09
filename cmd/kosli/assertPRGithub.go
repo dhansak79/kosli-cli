@@ -40,8 +40,13 @@ func newAssertPullRequestGithubCmd(out io.Writer) *cobra.Command {
 		Example: assertPRGithubExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.retriever = ghUtils.NewGithubRetrieverFunc(githubFlagsValues.Token, githubFlagsValues.BaseURL,
-				githubFlagsValues.Org, githubFlagsValues.Repository, global.Debug)
+			o.retriever = ghUtils.NewGithubRetrieverFunc(ghUtils.GithubConfig{
+				Token:      githubFlagsValues.Token,
+				BaseURL:    githubFlagsValues.BaseURL,
+				Org:        githubFlagsValues.Org,
+				Repository: githubFlagsValues.Repository,
+				Debug:      global.Debug,
+			})
 			return o.run(args)
 		},
 	}

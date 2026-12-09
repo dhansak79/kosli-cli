@@ -170,13 +170,11 @@ func TestGitHubContract_Fake(t *testing.T) {
 func TestGitHubContract_RealGitHub(t *testing.T) {
 	testHelpers.SkipIfEnvVarUnset(t, []string{"KOSLI_GITHUB_TOKEN"})
 
-	config := NewGithubConfig(
-		os.Getenv("KOSLI_GITHUB_TOKEN"),
-		"",
-		"kosli-dev",
-		"cli",
-		false,
-	)
+	config := NewGithubConfig(GithubConfig{
+		Token:      os.Getenv("KOSLI_GITHUB_TOKEN"),
+		Org:        "kosli-dev",
+		Repository: "cli",
+	})
 
 	// commitUnknown is a validly-formatted SHA that does not exist in kosli-dev/cli.
 	commitUnknown := "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -208,13 +206,11 @@ func TestGitHubContract_Fake_PRByNumber(t *testing.T) {
 func TestGitHubContract_RealGitHub_PRByNumber(t *testing.T) {
 	testHelpers.SkipIfEnvVarUnset(t, []string{"KOSLI_GITHUB_TOKEN"})
 
-	config := NewGithubConfig(
-		os.Getenv("KOSLI_GITHUB_TOKEN"),
-		"",
-		"kosli-dev",
-		"cli",
-		false,
-	)
+	config := NewGithubConfig(GithubConfig{
+		Token:      os.Getenv("KOSLI_GITHUB_TOKEN"),
+		Org:        "kosli-dev",
+		Repository: "cli",
+	})
 
 	runPRByNumberContractTests(t, config, testHelpers.GithubPRNumber())
 }

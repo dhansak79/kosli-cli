@@ -10,6 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func mergedPREvidenceFields() prEvidenceFields {
+	return prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "feature",
+		baseRef:     "main",
+	}
+}
+
 // TestBuildPREvidence_RecordsAuthorNotCommitter is a regression test for
 // server#5479. PR commit attestations were recording the git committer in the
 // "author" field. For GitHub web-flow commits (applied suggestions, bot
@@ -32,17 +45,16 @@ func TestBuildPREvidence_RecordsAuthorNotCommitter(t *testing.T) {
 		Login graphql.String
 	}{Login: "tooky"}
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED",
-		"tooky",
-		"2026-03-01T11:00:00Z",
-		"",
-		"Introduce kosli evaluate",
-		"introduce-kosli-evaluate",
-		"main",
-		"",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T11:00:00Z",
+		title:       "Introduce kosli evaluate",
+		headRef:     "introduce-kosli-evaluate",
+		baseRef:     "main",
+	},
 		[]graphqlCommitNode{node},
 		nil, nil,
 	)
@@ -69,12 +81,16 @@ func TestBuildPREvidence_UsesAuthoredDate(t *testing.T) {
 	node.Commit.Author.Name = "Steve Tooke"
 	node.Commit.Author.Email = "tooky@kosli.com"
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"Introduce kosli evaluate", "introduce-kosli-evaluate", "main",
-		"",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "Introduce kosli evaluate",
+		headRef:     "introduce-kosli-evaluate",
+		baseRef:     "main",
+	},
 		[]graphqlCommitNode{node}, nil, nil,
 	)
 	require.NoError(t, err)
@@ -96,12 +112,16 @@ func TestBuildPREvidence_FallsBackToCommittedDate(t *testing.T) {
 	node.Commit.Author.Name = "Steve Tooke"
 	node.Commit.Author.Email = "tooky@kosli.com"
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "branch", "main",
-		"",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "branch",
+		baseRef:     "main",
+	},
 		[]graphqlCommitNode{node}, nil, nil,
 	)
 	require.NoError(t, err)
@@ -115,12 +135,16 @@ func TestBuildPREvidence_FallsBackToCommittedDate(t *testing.T) {
 // TestBuildPREvidence_RecordsBaseRef verifies the PR's base (target) branch is
 // captured, enabling a "merged into main" policy (server#5892).
 func TestBuildPREvidence_RecordsBaseRef(t *testing.T) {
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature-branch", "main",
-		"",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "feature-branch",
+		baseRef:     "main",
+	},
 		nil, nil, nil,
 	)
 	require.NoError(t, err)
@@ -139,12 +163,7 @@ func TestBuildPREvidence_RecordsCommitSignature(t *testing.T) {
 	node.Commit.Author.Email = "tooky@kosli.com"
 	node.Commit.Signature = &graphqlSignature{IsValid: true, State: "VALID"}
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main",
-		"",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		[]graphqlCommitNode{node}, nil, nil,
 	)
 	require.NoError(t, err)
@@ -161,17 +180,16 @@ func TestBuildPREvidence_RecordsCommitSignature(t *testing.T) {
 // string is preserved and serialised as "" rather than omitted, allowing the
 // server to accept it directly.
 func TestBuildPREvidence_EmptyAuthorIsPreserved(t *testing.T) {
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED",
-		"", // empty author — PR creator account deleted
-		"2026-03-01T09:00:00Z",
-		"2026-03-01T12:00:00Z",
-		"Fix something",
-		"fix-branch",
-		"main",
-		"",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		createdAt:   "2026-03-01T09:00:00Z",
+		mergedAt:    "2026-03-01T12:00:00Z",
+		title:       "Fix something",
+		headRef:     "fix-branch",
+		baseRef:     "main",
+	},
 		nil, nil, nil,
 	)
 	require.NoError(t, err)
@@ -196,12 +214,7 @@ func TestBuildPREvidence_UnsignedCommitHasNoSignatureFields(t *testing.T) {
 	node.Commit.Author.Email = "tooky@kosli.com"
 	// node.Commit.Signature left nil — unsigned commit
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main",
-		"",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		[]graphqlCommitNode{node}, nil, nil,
 	)
 	require.NoError(t, err)
@@ -221,8 +234,17 @@ func reviewNode(login, state, submittedAt, commit string) graphqlReviewNode {
 }
 
 func TestBuildPREvidence_UnnamedReviewIsKeptOnlyAsAChangeRequest(t *testing.T) {
-	evidence, err := buildPREvidence("u", "m", "MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", "h", nil,
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "u",
+		mergeCommit: "m",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "feature",
+		baseRef:     "main",
+		headSHA:     "h",
+	}, nil,
 		[]graphqlReviewNode{
 			reviewNode("", "COMMENTED", "2026-03-01T13:00:00Z", ""),
 			reviewNode("ghost", "DISMISSED", "2026-03-01T13:00:00Z", ""),
@@ -235,12 +257,17 @@ func TestBuildPREvidence_UnnamedReviewIsKeptOnlyAsAChangeRequest(t *testing.T) {
 }
 
 func TestBuildPREvidence_RecordsWhichCommitAnApprovalCovered(t *testing.T) {
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main",
-		"2222222222222222222222222222222222222222",
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "feature",
+		baseRef:     "main",
+		headSHA:     "2222222222222222222222222222222222222222",
+	},
 		nil, []graphqlReviewNode{
 			reviewNode("grace", "APPROVED", "2026-03-01T13:00:00Z", "1111111111111111111111111111111111111111"),
 			reviewNode("ada", "APPROVED", "2026-03-01T13:00:00Z", ""),
@@ -260,11 +287,17 @@ func TestBuildPREvidence_RecordsWhichCommitAnApprovalCovered(t *testing.T) {
 // all on one commit, plus a comment and a dismissal.
 func TestBuildPREvidence_RecordsEveryReviewAndEachApprovalOnce(t *testing.T) {
 	const c1 = "1111111111111111111111111111111111111111"
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", c1,
+	evidence, err := buildPREvidence(prEvidenceFields{
+		url:         "https://github.com/kosli-dev/cli/pull/671",
+		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
+		state:       "MERGED",
+		author:      "tooky",
+		createdAt:   "2026-03-01T09:00:00Z",
+		title:       "title",
+		headRef:     "feature",
+		baseRef:     "main",
+		headSHA:     c1,
+	},
 		nil, []graphqlReviewNode{
 			reviewNode("grace", "APPROVED", "2026-03-01T13:00:00Z", c1),
 			reviewNode("grace", "CHANGES_REQUESTED", "2026-03-01T14:00:00Z", c1),
@@ -288,11 +321,7 @@ func TestBuildPREvidence_RecordsEveryReviewAndEachApprovalOnce(t *testing.T) {
 }
 
 func TestBuildPREvidence_RecordsThatAPRHasNoReviews(t *testing.T) {
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", "",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		nil, nil, nil,
 	)
 	require.NoError(t, err)
@@ -307,11 +336,7 @@ func TestBuildPREvidence_RecordsWhoSignedACommit(t *testing.T) {
 	node.Commit.Author.User = &struct{ Login graphql.String }{Login: "octocat"}
 	node.Commit.Signature = &graphqlSignature{IsValid: true, State: "VALID"}
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", "",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		[]graphqlCommitNode{node}, nil,
 		map[string]string{"0e723254516c841126e81f76100be57258ff1386": "tooky"},
 	)
@@ -330,11 +355,7 @@ func TestBuildPREvidence_RecordsACommitGitHubSigned(t *testing.T) {
 	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
 	node.Commit.Signature = &graphqlSignature{IsValid: true, State: "VALID", WasSignedByGitHub: true}
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", "",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		[]graphqlCommitNode{node}, nil,
 		map[string]string{"0e723254516c841126e81f76100be57258ff1386": "web-flow"},
 	)
@@ -351,11 +372,7 @@ func TestBuildPREvidence_RecordsASignatureWithNoSigner(t *testing.T) {
 	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
 	node.Commit.Signature = &graphqlSignature{IsValid: false, State: "UNKNOWN_KEY"}
 
-	evidence, err := buildPREvidence(
-		"https://github.com/kosli-dev/cli/pull/671",
-		"0e723254516c841126e81f76100be57258ff1386",
-		"MERGED", "tooky", "2026-03-01T09:00:00Z", "",
-		"title", "feature", "main", "",
+	evidence, err := buildPREvidence(mergedPREvidenceFields(),
 		[]graphqlCommitNode{node}, nil, nil,
 	)
 	require.NoError(t, err)
