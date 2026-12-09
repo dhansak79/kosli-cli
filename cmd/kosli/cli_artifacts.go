@@ -103,10 +103,10 @@ func ValidateRegistryFlags(cmd *cobra.Command, o *fingerprintOptions) error {
 		return nil
 	}
 	if o.artifactType != "docker" && o.artifactType != "oci" {
-		return ErrorBeforePrintingUsage(cmd, "--registry-username and registry-password are only applicable when --artifact-type is 'docker' or 'oci'")
+		return ErrorBeforePrintingUsage(cmd, "--registry-username and --registry-password are only applicable when --artifact-type is 'docker' or 'oci'")
 	}
 	if usernameSet != passwordSet {
-		return ErrorBeforePrintingUsage(cmd, "--registry-username and registry-password must both be set")
+		return ErrorBeforePrintingUsage(cmd, "--registry-username and --registry-password must both be set")
 	}
 	return nil
 }
