@@ -69,7 +69,6 @@ func (c *Client) Do(params *RequestParams) (*HTTPResponse, error) {
 	c.logOutgoingPayload(req, jsonFields)
 	resp, err := c.HttpClient.Do(req)
 	if err != nil {
-		// The retryable client includes the transport or retry error details.
 		return nil, fmt.Errorf("%v", err)
 	}
 	return c.readResponse(req, resp)

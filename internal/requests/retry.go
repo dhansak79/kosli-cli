@@ -88,8 +88,7 @@ func conflictRetryAfter(resp *http.Response) (time.Duration, bool) {
 }
 
 func customCheckRetry(ctx context.Context, resp *http.Response, err error) (bool, error) {
-	// Get the default retry policy for errors and certain status codes.
-	// It will retry on 5xx, 429 (rate limit) and we add 409 (lock conflict) via a custom check.
+	// Stop on a blocked dial before the default policy can retry it.
 	if isNonLoopbackDialError(err) {
 		return false, err
 	}

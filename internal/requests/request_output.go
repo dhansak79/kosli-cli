@@ -11,21 +11,16 @@ import (
 	"strings"
 )
 
-// CustomLogger wraps log.Logger and implements the Printf method
-// It is used as a custom logger for retryableClient
+// CustomLogger formats retryablehttp messages for the CLI's debug log.
 type CustomLogger struct {
 	*log.Logger
 }
 
-// Printf intercepts the log message and removes the hardcoded [DEBUG] part
+// Printf drops retryablehttp's debug prefix because the wrapped logger adds its own.
 func (cl *CustomLogger) Printf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-
-	// Remove the hardcoded [DEBUG] prefix if it exists
 	msg = strings.TrimPrefix(msg, "[DEBUG]")
 	msg = RedactSecurityToken(msg)
-
-	// Call the underlying log.Logger's Printf method with the cleaned message
 	cl.Print(msg)
 }
 

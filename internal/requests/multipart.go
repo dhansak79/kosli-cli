@@ -16,12 +16,8 @@ type FormItem struct {
 	Content   any
 }
 
-// createMultipartRequestBody processes a list of FormItem and returns:
-// - the multipart form content type
-// - request body for the multipart form in the form of bytes.Buffer
-// - a map of the JSON fields to log during dry-run
-// - error, if any occurred
-
+// createMultipartRequestBody collects JSON fields for dry-run and debug output
+// so diagnostics can show the fields without printing the attachments.
 func createMultipartRequestBody(items []FormItem) (string, *bytes.Buffer, map[string]any, error) {
 	body := &bytes.Buffer{}
 	form := multipartForm{
