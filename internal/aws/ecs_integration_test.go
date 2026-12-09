@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/require"
@@ -13,16 +14,16 @@ func (suite *AWSTestSuite) TestNewEcsTaskData() {
 	taskARN := ""
 	cluster := "foo"
 	service := "bar"
-	digests := map[string]string{}
-	time := time.Now()
+	startedAt := time.Now()
+	task := ecsTypes.Task{TaskArn: &taskARN, StartedAt: &startedAt}
 	expected := &EcsTaskData{
 		TaskArn:   taskARN,
 		Cluster:   cluster,
 		Service:   service,
-		Digests:   digests,
-		StartedAt: time.Unix(),
+		Digests:   map[string]string{},
+		StartedAt: startedAt.Unix(),
 	}
-	got := NewEcsTaskData(taskARN, cluster, service, digests, time)
+	got := newECSTaskData(task, cluster, service)
 	require.Equal(suite.T(), expected, got)
 }
 

@@ -1,10 +1,8 @@
 package aws
 
 import (
-	"context"
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
@@ -16,22 +14,6 @@ import (
 
 // This file is the snapshot ecs --generic path only. Nothing here is called
 // by the legacy path, so the report today's command sends cannot change.
-
-// ECSTasksAPI is the subset of AWS ECS operations used when listing and
-// describing a service's tasks. The real *ecs.Client satisfies this
-// implicitly.
-type ECSTasksAPI interface {
-	ListTasks(ctx context.Context, params *ecs.ListTasksInput, optFns ...func(*ecs.Options)) (*ecs.ListTasksOutput, error)
-	DescribeTasks(ctx context.Context, params *ecs.DescribeTasksInput, optFns ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error)
-}
-
-// ECSWorkloadsAPI is the subset of AWS ECS operations used to gather the
-// workloads of a snapshot ecs --generic run.
-type ECSWorkloadsAPI interface {
-	ECSClustersAPI
-	ECSServicesAPI
-	ECSTasksAPI
-}
 
 // GetEcsWorkloads is the version 1 workload of every service in the
 // clusters and services the filters keep, for snapshot ecs --generic.
@@ -83,24 +65,15 @@ func ecsServiceTasks(client ECSTasksAPI, clusterName string, service ecsTypes.Se
 		ServiceName: service.ServiceName,
 	}
 	for {
-		listTasksOutput, err := client.ListTasks(context.Background(), listInput)
+		page, nextToken, err := readECSTaskPage(client, listInput)
 		if err != nil {
 			return tasks, err
 		}
-		if len(listTasksOutput.TaskArns) > 0 {
-			result, err := client.DescribeTasks(context.Background(), &ecs.DescribeTasksInput{
-				Cluster: aws.String(clusterName),
-				Tasks:   listTasksOutput.TaskArns,
-			})
-			if err != nil {
-				return tasks, err
-			}
-			tasks = append(tasks, result.Tasks...)
-		}
-		if listTasksOutput.NextToken == nil {
+		tasks = append(tasks, page...)
+		if nextToken == nil {
 			return tasks, nil
 		}
-		listInput.NextToken = listTasksOutput.NextToken
+		listInput.NextToken = nextToken
 	}
 }
 
@@ -167,25 +140,5 @@ func ecsArtifact(container ecsTypes.Container) envreport.Artifact {
 		return envreport.Artifact{Name: imageName, Unidentified: "image pulled by tag; ECS resolved no digest"}
 	} else {
 		return envreport.Artifact{Name: imageName, Fingerprint: &digest}
-	}
-}
-
-// ecsImageDigest is the name a container's image is reported under and its
-// digest: the one ECS resolved, else the one the image is pinned by, else "".
-// It keeps the legacy path's rule in getTasksDataInClusterService, which the
-// server's oracle checks: the same image name and digest in both reports.
-func ecsImageDigest(container ecsTypes.Container) (string, string) {
-	imageName := container.Image
-	if imageName == nil {
-		// some images like AWS Guard Duty don't get an image name from AWS
-		// so we default to the container name
-		imageName = container.Name
-	}
-	if container.ImageDigest != nil {
-		return *imageName, strings.TrimPrefix(*container.ImageDigest, "sha256:")
-	} else if strings.Contains(*imageName, "@sha256:") {
-		return *imageName, strings.Split(*imageName, "@sha256:")[1]
-	} else {
-		return *imageName, ""
 	}
 }
