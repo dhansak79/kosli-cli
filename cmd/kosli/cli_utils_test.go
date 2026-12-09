@@ -30,7 +30,7 @@ type CliUtilsTestSuite struct {
 // suite.
 func (suite *CliUtilsTestSuite) TestStyle() {
 	// every defined ANSI code
-	allCodes := []string{
+	allCodes := []ansiCode{
 		ansiReset, ansiBold,
 		ansiBlack, ansiRed, ansiGreen, ansiYellow, ansiBlue, ansiMagenta, ansiCyan, ansiWhite,
 		ansiBrightBlack, ansiBrightRed, ansiBrightGreen, ansiBrightYellow, ansiBrightBlue,
@@ -729,7 +729,8 @@ func (suite *CliUtilsTestSuite) TestValidateArtifactArg() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			err := ValidateArtifactArg(t.args, t.artifactType, t.inputSha256, t.alwaysRequireArtifactName)
+			options := &fingerprintOptions{artifactType: t.artifactType}
+			err := options.validateArtifactArg(t.args, t.inputSha256, t.alwaysRequireArtifactName)
 			if t.expectError {
 				require.Errorf(suite.T(), err, "error was expected but got none")
 			} else {

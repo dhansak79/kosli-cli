@@ -319,7 +319,7 @@ func newAttestInTotoCmd(out io.Writer) *cobra.Command {
 				return err
 			}
 
-			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.fingerprint)
+			err = o.fingerprintOptions.validateAttestationArtifactArg(args, o.fingerprint)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}

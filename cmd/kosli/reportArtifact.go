@@ -77,7 +77,7 @@ func newReportArtifactCmd(out io.Writer) *cobra.Command {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
 
-			err = ValidateArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.Fingerprint, true)
+			err = o.fingerprintOptions.validateArtifactArg(args, o.payload.Fingerprint, true)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}

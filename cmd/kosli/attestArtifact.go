@@ -165,7 +165,7 @@ func newAttestArtifactCmd(out io.Writer) *cobra.Command {
 				return fmt.Errorf("%s for --redact-commit-info", err.Error())
 			}
 
-			err = ValidateArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.Fingerprint, true)
+			err = o.fingerprintOptions.validateArtifactArg(args, o.payload.Fingerprint, true)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
