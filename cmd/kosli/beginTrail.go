@@ -125,8 +125,38 @@ func (o *beginTrailOptions) run(args []string) error {
 		return err
 	}
 
-	o.payload.Name = args[0]
+	if err := o.prepareTrailPayload(args[0]); err != nil {
+		return err
+	}
 
+	form, err := newFlowForm(o.payload, o.templateFile, false)
+	if err != nil {
+		return err
+	}
+
+	reqParams := &requests.RequestParams{
+		Method: http.MethodPut,
+		URL:    url,
+		Form:   form,
+		DryRun: global.DryRun,
+		Token:  global.ApiToken,
+	}
+
+	res, err := kosliClient.Do(reqParams)
+	if err == nil && !global.DryRun {
+		verb := "begun"
+		if res.Resp.StatusCode == 200 {
+			verb = "updated"
+		}
+		logger.Info("trail '%s' was %s", o.payload.Name, verb)
+	}
+	return err
+}
+
+func (o *beginTrailOptions) prepareTrailPayload(name string) error {
+	o.payload.Name = name
+
+	var err error
 	o.payload.UserData, err = LoadOptionalJsonData(o.userDataFile)
 	if err != nil {
 		return err
@@ -158,30 +188,5 @@ func (o *beginTrailOptions) run(args []string) error {
 
 	// process external urls
 	o.payload.ExternalURLs, err = processExternalURLs(o.externalURLs, o.externalFingerprints)
-	if err != nil {
-		return err
-	}
-
-	form, err := newFlowForm(o.payload, o.templateFile, false)
-	if err != nil {
-		return err
-	}
-
-	reqParams := &requests.RequestParams{
-		Method: http.MethodPut,
-		URL:    url,
-		Form:   form,
-		DryRun: global.DryRun,
-		Token:  global.ApiToken,
-	}
-
-	res, err := kosliClient.Do(reqParams)
-	if err == nil && !global.DryRun {
-		verb := "begun"
-		if res.Resp.StatusCode == 200 {
-			verb = "updated"
-		}
-		logger.Info("trail '%s' was %s", o.payload.Name, verb)
-	}
 	return err
 }

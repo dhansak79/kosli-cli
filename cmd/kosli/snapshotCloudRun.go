@@ -172,25 +172,17 @@ func (o *snapshotCloudRunOptions) run(args []string) error {
 			return nil, "", cloudrun.Classify(err, o.project, o.region)
 		}
 
-		filteredServices := make([]cloudrun.Service, 0, len(services))
-		for _, svc := range services {
-			included, err := compiledFilter.ShouldInclude(svc.Name)
-			if err != nil {
-				return nil, "", err
-			}
-			if included {
-				filteredServices = append(filteredServices, svc)
-			}
+		filteredServices, err := filterCloudRunResources(services, compiledFilter, func(service cloudrun.Service) string {
+			return service.Name
+		})
+		if err != nil {
+			return nil, "", err
 		}
-		filteredJobs := make([]cloudrun.Job, 0, len(jobs))
-		for _, job := range jobs {
-			included, err := compiledFilter.ShouldInclude(job.Name)
-			if err != nil {
-				return nil, "", err
-			}
-			if included {
-				filteredJobs = append(filteredJobs, job)
-			}
+		filteredJobs, err := filterCloudRunResources(jobs, compiledFilter, func(job cloudrun.Job) string {
+			return job.Name
+		})
+		if err != nil {
+			return nil, "", err
 		}
 		compiledFilter.WarnIfLeftOutAll(len(services)+len(jobs), len(filteredServices)+len(filteredJobs), "Cloud Run services and jobs", logger)
 
@@ -198,4 +190,18 @@ func (o *snapshotCloudRunOptions) run(args []string) error {
 		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(payload.Artifacts), envName)
 		return payload, reported, nil
 	})
+}
+
+func filterCloudRunResources[T any](resources []T, filter *filters.CompiledResourceFilter, nameOf func(T) string) ([]T, error) {
+	filtered := make([]T, 0, len(resources))
+	for _, resource := range resources {
+		included, err := filter.ShouldInclude(nameOf(resource))
+		if err != nil {
+			return nil, err
+		}
+		if included {
+			filtered = append(filtered, resource)
+		}
+	}
+	return filtered, nil
 }
