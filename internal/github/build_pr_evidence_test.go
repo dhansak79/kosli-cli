@@ -68,68 +68,32 @@ func TestBuildPREvidence_RecordsAuthorNotCommitter(t *testing.T) {
 		"author_username must be the author's GitHub login, not the committer's (absent) one")
 }
 
-// TestBuildPREvidence_UsesAuthoredDate is a regression test for server#5479.
-// Now that the recorded identity is the author, the timestamp should be the
-// author date too. For rebased / applied-suggestion commits the authored and
-// committed dates differ.
-func TestBuildPREvidence_UsesAuthoredDate(t *testing.T) {
-	node := graphqlCommitNode{}
-	node.Commit.Oid = "0e723254516c841126e81f76100be57258ff1386"
-	node.Commit.MessageHeadline = "Apply suggestions from code review"
-	node.Commit.AuthoredDate = "2026-03-01T10:00:00Z"
-	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
-	node.Commit.Author.Name = "Steve Tooke"
-	node.Commit.Author.Email = "tooky@kosli.com"
+// The recorded timestamp follows the author date for rebased or applied-
+// suggestion commits. GitHub can omit this field (server#5479).
+func TestBuildPREvidence_CommitTimestamp(t *testing.T) {
+	const committedDate = "2026-03-01T12:00:00Z"
+	tests := []struct {
+		name         string
+		authoredDate graphql.String
+		wantHour     int
+	}{
+		{name: "uses the authored date", authoredDate: "2026-03-01T10:00:00Z", wantHour: 10},
+		{name: "falls back to the committed date", wantHour: 12},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			node := graphqlCommitNode{}
+			node.Commit.Oid = "0e723254516c841126e81f76100be57258ff1386"
+			node.Commit.AuthoredDate = test.authoredDate
+			node.Commit.CommittedDate = committedDate
 
-	evidence, err := buildPREvidence(prEvidenceFields{
-		url:         "https://github.com/kosli-dev/cli/pull/671",
-		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
-		state:       "MERGED",
-		author:      "tooky",
-		createdAt:   "2026-03-01T09:00:00Z",
-		title:       "Introduce kosli evaluate",
-		headRef:     "introduce-kosli-evaluate",
-		baseRef:     "main",
-	},
-		[]graphqlCommitNode{node}, nil, nil,
-	)
-	require.NoError(t, err)
-	require.Len(t, evidence.Commits, 1)
-
-	wantAuthored, _ := time.Parse(time.RFC3339, "2026-03-01T10:00:00Z")
-	require.Equal(t, wantAuthored.Unix(), evidence.Commits[0].Timestamp,
-		"timestamp must be the author date, not the committer date")
-}
-
-// TestBuildPREvidence_FallsBackToCommittedDate ensures the timestamp falls back
-// to the committed date when the GraphQL response omits the authored date.
-func TestBuildPREvidence_FallsBackToCommittedDate(t *testing.T) {
-	node := graphqlCommitNode{}
-	node.Commit.Oid = "0e723254516c841126e81f76100be57258ff1386"
-	node.Commit.MessageHeadline = "msg"
-	node.Commit.AuthoredDate = ""
-	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
-	node.Commit.Author.Name = "Steve Tooke"
-	node.Commit.Author.Email = "tooky@kosli.com"
-
-	evidence, err := buildPREvidence(prEvidenceFields{
-		url:         "https://github.com/kosli-dev/cli/pull/671",
-		mergeCommit: "0e723254516c841126e81f76100be57258ff1386",
-		state:       "MERGED",
-		author:      "tooky",
-		createdAt:   "2026-03-01T09:00:00Z",
-		title:       "title",
-		headRef:     "branch",
-		baseRef:     "main",
-	},
-		[]graphqlCommitNode{node}, nil, nil,
-	)
-	require.NoError(t, err)
-	require.Len(t, evidence.Commits, 1)
-
-	wantCommitted, _ := time.Parse(time.RFC3339, "2026-03-01T12:00:00Z")
-	require.Equal(t, wantCommitted.Unix(), evidence.Commits[0].Timestamp,
-		"timestamp must fall back to the committed date when authored date is absent")
+			evidence, err := buildPREvidence(mergedPREvidenceFields(), []graphqlCommitNode{node}, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, evidence.Commits, 1)
+			wantTimestamp := time.Date(2026, time.March, 1, test.wantHour, 0, 0, 0, time.UTC).Unix()
+			require.Equal(t, wantTimestamp, evidence.Commits[0].Timestamp)
+		})
+	}
 }
 
 // TestBuildPREvidence_RecordsBaseRef verifies the PR's base (target) branch is
@@ -349,35 +313,41 @@ func TestBuildPREvidence_RecordsWhoSignedACommit(t *testing.T) {
 	require.False(t, *c.SignedByPlatform)
 }
 
-func TestBuildPREvidence_RecordsACommitGitHubSigned(t *testing.T) {
-	node := graphqlCommitNode{}
-	node.Commit.Oid = "0e723254516c841126e81f76100be57258ff1386"
-	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
-	node.Commit.Signature = &graphqlSignature{IsValid: true, State: "VALID", WasSignedByGitHub: true}
+func TestBuildPREvidence_PlatformSignature(t *testing.T) {
+	const sha = "0e723254516c841126e81f76100be57258ff1386"
+	tests := []struct {
+		name           string
+		signature      graphqlSignature
+		signers        map[string]string
+		wantSigner     string
+		wantByPlatform bool
+	}{
+		{
+			name:           "signed by GitHub",
+			signature:      graphqlSignature{IsValid: true, State: "VALID", WasSignedByGitHub: true},
+			signers:        map[string]string{sha: "web-flow"},
+			wantSigner:     "web-flow",
+			wantByPlatform: true,
+		},
+		{
+			name:      "signature with no resolved signer",
+			signature: graphqlSignature{IsValid: false, State: "UNKNOWN_KEY"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			node := graphqlCommitNode{}
+			node.Commit.Oid = sha
+			node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
+			node.Commit.Signature = &test.signature
 
-	evidence, err := buildPREvidence(mergedPREvidenceFields(),
-		[]graphqlCommitNode{node}, nil,
-		map[string]string{"0e723254516c841126e81f76100be57258ff1386": "web-flow"},
-	)
-	require.NoError(t, err)
-	require.Len(t, evidence.Commits, 1)
-	require.Equal(t, "web-flow", evidence.Commits[0].SignerUsername)
-	require.NotNil(t, evidence.Commits[0].SignedByPlatform)
-	require.True(t, *evidence.Commits[0].SignedByPlatform)
-}
-
-func TestBuildPREvidence_RecordsASignatureWithNoSigner(t *testing.T) {
-	node := graphqlCommitNode{}
-	node.Commit.Oid = "0e723254516c841126e81f76100be57258ff1386"
-	node.Commit.CommittedDate = "2026-03-01T12:00:00Z"
-	node.Commit.Signature = &graphqlSignature{IsValid: false, State: "UNKNOWN_KEY"}
-
-	evidence, err := buildPREvidence(mergedPREvidenceFields(),
-		[]graphqlCommitNode{node}, nil, nil,
-	)
-	require.NoError(t, err)
-	require.Len(t, evidence.Commits, 1)
-	require.Equal(t, "", evidence.Commits[0].SignerUsername)
-	require.NotNil(t, evidence.Commits[0].SignedByPlatform)
-	require.False(t, *evidence.Commits[0].SignedByPlatform)
+			evidence, err := buildPREvidence(mergedPREvidenceFields(), []graphqlCommitNode{node}, nil, test.signers)
+			require.NoError(t, err)
+			require.Len(t, evidence.Commits, 1)
+			commit := evidence.Commits[0]
+			require.Equal(t, test.wantSigner, commit.SignerUsername)
+			require.NotNil(t, commit.SignedByPlatform)
+			require.Equal(t, test.wantByPlatform, *commit.SignedByPlatform)
+		})
+	}
 }
