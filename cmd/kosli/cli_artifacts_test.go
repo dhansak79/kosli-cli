@@ -1,185 +1,139 @@
 package main
 
 import (
-	"fmt"
-
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/spf13/cobra"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func (suite *CliUtilsTestSuite) TestGetSha256Digest() {
-	type args struct {
-		fingerprintOptions *fingerprintOptions
-		artifactName       string
-	}
-	for _, t := range []struct {
-		name        string
-		args        args
-		expectError bool
-		want        string
+	for _, tc := range []struct {
+		name         string
+		options      fingerprintOptions
+		artifactName string
 	}{
 		{
-			name: "not supported artifact type returns an error.",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType: "unknown",
-				},
-				artifactName: "",
-			},
-			expectError: true,
+			name:    "not supported artifact type returns an error.",
+			options: fingerprintOptions{artifactType: "unknown"},
 		},
 		{
-			name: "non-existing dir returns an error.",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType: "dir",
-				},
-				artifactName: "non-existing",
-			},
-			expectError: true,
+			name:         "non-existing dir returns an error.",
+			options:      fingerprintOptions{artifactType: "dir"},
+			artifactName: "non-existing",
 		},
 		{
-			name: "non-existing file returns an error.",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType: "file",
-				},
-				artifactName: "non-existing.txt",
-			},
-			expectError: true,
+			name:         "non-existing file returns an error.",
+			options:      fingerprintOptions{artifactType: "file"},
+			artifactName: "non-existing.txt",
 		},
 		{
-			name: "non-existing docker image returns an error.",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType: "docker",
-				},
-				artifactName: "registry/non-existing",
-			},
-			expectError: true,
+			name:         "non-existing docker image returns an error.",
+			options:      fingerprintOptions{artifactType: "docker"},
+			artifactName: "registry/non-existing",
 		},
 		{
 			name: "getting digest from docker registry fails when credentials are invalid",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType:     "docker",
-					registryProvider: "dockerhub",
-					registryUsername: "user",
-					registryPassword: "pass",
-				},
-				artifactName: "merkely/change",
+			options: fingerprintOptions{
+				artifactType:     "docker",
+				registryProvider: "dockerhub",
+				registryUsername: "user",
+				registryPassword: "pass",
 			},
-			expectError: true,
+			artifactName: "merkely/change",
 		},
 		{
 			name: "getting digest from docker registry fails when provider is not supported",
-			args: args{
-				fingerprintOptions: &fingerprintOptions{
-					artifactType:     "docker",
-					registryProvider: "unknown",
-					registryUsername: "user",
-					registryPassword: "pass",
-				},
-				artifactName: "merkely/change",
+			options: fingerprintOptions{
+				artifactType:     "docker",
+				registryProvider: "unknown",
+				registryUsername: "user",
+				registryPassword: "pass",
 			},
-			expectError: true,
+			artifactName: "merkely/change",
 		},
 	} {
-		suite.Run(t.name, func() {
-			fingerprint, err := GetSha256Digest(t.args.artifactName, t.args.fingerprintOptions,
-				log.NewStandardLogger())
-			if t.expectError {
-				require.Errorf(suite.T(), err, "TestGetSha256Digest: error was expected but got none.")
-			} else {
-				require.NoErrorf(suite.T(), err, "TestGetSha256Digest: got an error but was not expecting one:  %v", err)
-				assert.Equal(suite.T(), t.want, fingerprint, fmt.Sprintf("TestGetSha256Digest: %s , got: %v -- want: %v", t.name, fingerprint, t.want))
-			}
+		suite.Run(tc.name, func() {
+			_, err := GetSha256Digest(tc.artifactName, &tc.options, log.NewStandardLogger())
+			require.Error(suite.T(), err)
 		})
 	}
 }
 
 func (suite *CliUtilsTestSuite) TestValidateArtifactArg() {
+	const validFingerprint = "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f"
 	for _, t := range []struct {
 		name                      string
 		args                      []string
 		artifactType              string
 		inputSha256               string
 		alwaysRequireArtifactName bool
-		expectError               bool
+		wantError                 string
 	}{
 		{
 			name:         "two args are not allowed",
 			args:         []string{"arg1", "arg2"},
 			artifactType: "dir",
-			expectError:  true,
+			wantError:    "only one argument",
 		},
 		{
 			name:         "no args are not allowed",
 			args:         []string{},
 			artifactType: "dir",
-			expectError:  true,
+			wantError:    "is required when --fingerprint is not provided",
 		},
 		{
 			name:         "empty args is not allowed",
 			args:         []string{""},
 			artifactType: "dir",
-			expectError:  true,
+			wantError:    "is required when --fingerprint is not provided",
 		},
 		{
-			name:        "missing both artifact type and sha is not allowed",
-			args:        []string{"arg1"},
-			expectError: true,
+			name:      "missing both artifact type and sha is not allowed",
+			args:      []string{"arg1"},
+			wantError: "either --artifact-type or --fingerprint must be specified",
 		},
 		{
 			name:        "invalid sha256 is not allowed",
 			args:        []string{"arg1"},
 			inputSha256: "12345",
-			expectError: true,
+			wantError:   "is not a valid SHA256 fingerprint",
 		},
 		{
 			name:         "happy case with artifact type",
 			args:         []string{"arg1"},
 			artifactType: "dir",
-			expectError:  false,
 		},
 		{
 			name:        "happy case with artifact sha",
 			args:        []string{"arg1"},
-			inputSha256: "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f",
-			expectError: false,
+			inputSha256: validFingerprint,
 		},
 		{
 			name:                      "throws an error when sha256 is provided and arg(filename) is not and it is expected",
 			args:                      []string{""},
-			inputSha256:               "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f",
-			expectError:               true,
+			inputSha256:               validFingerprint,
+			wantError:                 "docker image name or file/dir path is required",
 			alwaysRequireArtifactName: true,
 		},
 		{
-			name:                      "does not throw an error when sha256 is provided and arg(filename) is not and it is NOT expected",
-			args:                      []string{""},
-			inputSha256:               "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f",
-			expectError:               false,
-			alwaysRequireArtifactName: false,
+			name:        "does not throw an error when sha256 is provided and arg(filename) is not and it is NOT expected",
+			args:        []string{""},
+			inputSha256: validFingerprint,
 		},
 		{
-			name:                      "arguments with leading space cause a more detailed error message",
-			args:                      []string{"/tmp", " "},
-			inputSha256:               "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f",
-			expectError:               true,
-			alwaysRequireArtifactName: true,
+			name:      "arguments with leading space cause a more detailed error message",
+			args:      []string{"/tmp", " "},
+			wantError: "Arguments with a leading space",
 		},
 	} {
 		suite.Run(t.name, func() {
 			options := &fingerprintOptions{artifactType: t.artifactType}
 			err := options.validateArtifactArg(t.args, t.inputSha256, t.alwaysRequireArtifactName)
-			if t.expectError {
-				require.Errorf(suite.T(), err, "error was expected but got none")
-			} else {
-				require.NoErrorf(suite.T(), err, "error was NOT expected but got %v", err)
+			if t.wantError != "" {
+				require.ErrorContains(suite.T(), err, t.wantError)
+				return
 			}
+			require.NoError(suite.T(), err)
 		})
 	}
 }
