@@ -671,8 +671,13 @@ func (o *attestInTotoOptions) recordProvenance(args []string, found *intoto.Foun
 		})),
 	}
 	if provenance.Repository.URL != "" {
-		payload.GitRepoInfo = mergeGitRepoInfo(nil, provenance.Repository.ID, provenance.Repository.Name,
-			provenance.Repository.URL, provenance.Repository.Provider, true)
+		payload.GitRepoInfo = mergeGitRepoInfo(nil, repoInfoOverrides{
+			id:           provenance.Repository.ID,
+			name:         provenance.Repository.Name,
+			url:          provenance.Repository.URL,
+			provider:     provenance.Repository.Provider,
+			nameExplicit: true,
+		})
 	}
 
 	endpoint, err := url.JoinPath(global.Host, "api/v2/artifacts", global.Org, o.flowName)

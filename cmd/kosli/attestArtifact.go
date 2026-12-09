@@ -351,26 +351,8 @@ func (o *attestArtifactOptions) run(args []string) error {
 		}
 	}
 
-	gitView, err := gitview.New(o.srcRepoRoot)
-	if err != nil {
+	if err := o.loadGitInfo(); err != nil {
 		return err
-	}
-
-	commitInfo, err := gitView.GetCommitInfoFromCommitSHA(o.gitReference, false, o.redactedCommitInfo)
-	if err != nil {
-		return err
-	}
-	o.payload.GitRepoInfo, err = getGitRepoInfoFromEnvironment()
-	if err != nil {
-		logger.Warn("failed to get git repo info. %s", err.Error())
-	}
-	o.payload.GitRepoInfo = mergeGitRepoInfo(o.payload.GitRepoInfo, o.repoID, o.repoName, o.repoURL, o.repoProvider, o.repoNameExplicit)
-	o.payload.GitCommit = commitInfo.Sha1
-	o.payload.GitCommitInfo = &commitInfo.BasicCommitInfo
-
-	o.payload.RepoUrl, err = gitView.RepoURL()
-	if err != nil {
-		logger.Warn("Repo URL will not be reported, %s", err.Error())
 	}
 
 	hosts, tokens := attestHosts()
@@ -407,6 +389,37 @@ func (o *attestArtifactOptions) run(args []string) error {
 	}
 	if len(failures) > 0 {
 		return errors.New(strings.Join(failures, "\n"))
+	}
+	return nil
+}
+
+func (o *attestArtifactOptions) loadGitInfo() error {
+	gitView, err := gitview.New(o.srcRepoRoot)
+	if err != nil {
+		return err
+	}
+
+	commitInfo, err := gitView.GetCommitInfoFromCommitSHA(o.gitReference, false, o.redactedCommitInfo)
+	if err != nil {
+		return err
+	}
+	o.payload.GitRepoInfo, err = getGitRepoInfoFromEnvironment()
+	if err != nil {
+		logger.Warn("failed to get git repo info. %s", err.Error())
+	}
+	o.payload.GitRepoInfo = mergeGitRepoInfo(o.payload.GitRepoInfo, repoInfoOverrides{
+		id:           o.repoID,
+		name:         o.repoName,
+		url:          o.repoURL,
+		provider:     o.repoProvider,
+		nameExplicit: o.repoNameExplicit,
+	})
+	o.payload.GitCommit = commitInfo.Sha1
+	o.payload.GitCommitInfo = &commitInfo.BasicCommitInfo
+
+	o.payload.RepoUrl, err = gitView.RepoURL()
+	if err != nil {
+		logger.Warn("Repo URL will not be reported, %s", err.Error())
 	}
 	return nil
 }
