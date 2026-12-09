@@ -2,12 +2,10 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -28,33 +26,22 @@ func (m *MockConfigGetter) defaultConfigFilePath() string {
 // returns the current testing context
 type ConfigCommandTestSuite struct {
 	suite.Suite
-	tmpConfigFilePath string
 }
 
 func (suite *ConfigCommandTestSuite) SetupTest() {
-	dir, err := os.MkdirTemp("", "tmp-config-file")
-	require.NoError(suite.T(), err)
-	suite.tmpConfigFilePath = filepath.Join(dir, defaultConfigFilename)
+	configPath := filepath.Join(suite.T().TempDir(), defaultConfigFilename)
+	mockConfigGetter := new(MockConfigGetter)
+	mockConfigGetter.Mock.On("defaultConfigFilePath").Return(configPath)
+	defaultConfigFilePathFunc = mockConfigGetter.defaultConfigFilePath
+	keyring.MockInit()
 }
 
 func (suite *ConfigCommandTestSuite) TearDownTest() {
-	err := os.RemoveAll(suite.tmpConfigFilePath)
-	require.NoError(suite.T(), err)
 	defaultConfigFilePathFunc = (&RealConfigGetter{}).defaultConfigFilePath
 	global = new(GlobalOpts)
 }
 
 func (suite *ConfigCommandTestSuite) TestConfigCmd() {
-	// Create a new instance of the mock
-	mockConfigGetter := new(MockConfigGetter)
-	// Set up expectations
-	mockConfigGetter.Mock.On("defaultConfigFilePath").Return(suite.tmpConfigFilePath)
-	// Replace the original function with the mock
-	defaultConfigFilePathFunc = mockConfigGetter.defaultConfigFilePath
-
-	// mock keyring credentials store
-	keyring.MockInit()
-
 	tests := []cmdTestCase{
 		{
 			wantError: true,
@@ -95,6 +82,18 @@ func (suite *ConfigCommandTestSuite) TestConfigCmd() {
 	}
 
 	runTestCmd(suite.T(), tests)
+}
+
+func (suite *ConfigCommandTestSuite) TestEncryptedAPITokenRoundTrip() {
+	const token = "round-trip-token"
+	suite.T().Setenv("KOSLI_API_TOKEN", "")
+	_, _, _, _, err := executeCommandC("config --api-token " + token)
+	suite.Require().NoError(err)
+
+	_, _, _, stderr, err := executeCommandC("version")
+	suite.Require().NoError(err)
+	suite.Equal(token, global.ApiToken)
+	suite.NotContains(stderr, "as plain text")
 }
 
 // In order for 'go test' to run this suite, we need to create
