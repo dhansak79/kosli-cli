@@ -61,4 +61,4 @@ But if it does need to be changed:
 
 1. Repeat steps 1 and 2 as above to find a valid analysis.
 2. Copy the revision from that analysis object.
-3. In the relevant tests in attestSonar_test.go, replace the --sonar-revision argument with the revision that you just copied.
+3. In attestSonarQube_test.go, replace the relevant --sonar-revision argument with the revision that you just copied.
