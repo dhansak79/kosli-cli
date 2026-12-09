@@ -114,6 +114,30 @@ func newListReposCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *listReposOptions) run(out io.Writer) error {
+	base, err := neturl.JoinPath(global.Host, "api/v2/repos", global.Org)
+	if err != nil {
+		return err
+	}
+	reqURL := base + "?" + o.queryParams().Encode()
+
+	reqParams := &requests.RequestParams{
+		Method: http.MethodGet,
+		URL:    reqURL,
+		Token:  global.ApiToken,
+	}
+	response, err := kosliClient.Do(reqParams)
+	if err != nil {
+		return err
+	}
+
+	return output.FormattedPrint(response.Body, o.output, out, o.pageNumber,
+		map[string]output.FormatOutputFunc{
+			"table": printReposListAsTable,
+			"json":  output.PrintJson,
+		})
+}
+
+func (o *listReposOptions) queryParams() neturl.Values {
 	params := neturl.Values{}
 	params.Set("page", fmt.Sprintf("%d", o.pageNumber))
 	params.Set("per_page", fmt.Sprintf("%d", o.pageLimit))
@@ -135,27 +159,7 @@ func (o *listReposOptions) run(out io.Writer) error {
 	for _, tag := range o.tags {
 		params.Add("tag", tag)
 	}
-	base, err := neturl.JoinPath(global.Host, "api/v2/repos", global.Org)
-	if err != nil {
-		return err
-	}
-	reqURL := base + "?" + params.Encode()
-
-	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
-	}
-	response, err := kosliClient.Do(reqParams)
-	if err != nil {
-		return err
-	}
-
-	return output.FormattedPrint(response.Body, o.output, out, o.pageNumber,
-		map[string]output.FormatOutputFunc{
-			"table": printReposListAsTable,
-			"json":  output.PrintJson,
-		})
+	return params
 }
 
 type listReposResponse struct {
