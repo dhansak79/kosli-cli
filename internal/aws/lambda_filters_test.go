@@ -25,9 +25,9 @@ func fakeLambdaClientWithFunctions(names ...string) *FakeLambdaClient {
 	return &FakeLambdaClient{Functions: fns}
 }
 
-func functionNames(result *[]types.FunctionConfiguration) []string {
-	names := make([]string, len(*result))
-	for i, f := range *result {
+func functionNames(result []types.FunctionConfiguration) []string {
+	names := make([]string, len(result))
+	for i, f := range result {
 		names[i] = *f.FunctionName
 	}
 	return names
@@ -46,7 +46,7 @@ func (suite *AWSTestSuite) TestGetFilteredLambdaFuncs() {
 			}
 			compiledFilter := t.filter.Compile()
 
-			result, _, err := getFilteredLambdaFuncs(client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
+			result, _, err := getFilteredLambdaFuncs(client, compiledFilter)
 			if t.wantErr {
 				require.Error(suite.T(), err)
 				return

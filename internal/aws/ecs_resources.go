@@ -50,7 +50,7 @@ func getFilteredECSClusters(client ECSClustersAPI, allClusters *[]ecsTypes.Clust
 	if !clusterFilter.IsSet() {
 		logger.Info("all ECS clusters in the AWS account will be scanned")
 	}
-	*allClusters, err = appendMatchingECSResources(*allClusters, describeClustersOutput.Clusters, clusterFilter, ecsClusterName)
+	*allClusters, err = appendMatchingAWSResources(*allClusters, describeClustersOutput.Clusters, clusterFilter, ecsClusterName)
 	if err != nil {
 		return allClusters, listed, err
 	}
@@ -85,7 +85,7 @@ func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allS
 	if !serviceFilter.IsSet() {
 		logger.Info("all ECS services in cluster [%s] will be scanned", cluster)
 	}
-	*allServices, err = appendMatchingECSResources(*allServices, described.Services, serviceFilter, ecsServiceName)
+	*allServices, err = appendMatchingAWSResources(*allServices, described.Services, serviceFilter, ecsServiceName)
 	if err != nil {
 		return allServices, listed, err
 	}
@@ -121,22 +121,6 @@ func readECSServicePage(client ECSServicesAPI, cluster string, nextToken *string
 		Services: listed.ServiceArns,
 	})
 	return described, listed.NextToken, err
-}
-
-func appendMatchingECSResources[T any](selected, resources []T, filter *filters.CompiledResourceFilter, name func(T) string) ([]T, error) {
-	if !filter.IsSet() {
-		return append(selected, resources...), nil
-	}
-	for _, resource := range resources {
-		included, err := filter.ShouldInclude(name(resource))
-		if err != nil {
-			return selected, err
-		}
-		if included {
-			selected = append(selected, resource)
-		}
-	}
-	return selected, nil
 }
 
 func ecsResourceNames[T any](resources []T, name func(T) string) []string {
