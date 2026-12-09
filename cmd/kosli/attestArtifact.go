@@ -1,23 +1,9 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
-	"time"
 
-	"github.com/kosli-dev/cli/internal/buildexec"
-	"github.com/kosli-dev/cli/internal/gitview"
-	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/spf13/cobra"
 )
 
@@ -41,21 +27,6 @@ type attestArtifactOptions struct {
 	recordBuildCommand   bool
 	failOnAttestError    bool
 	usageHeaders         map[string]string
-}
-
-type AttestArtifactPayload struct {
-	Fingerprint   string                   `json:"fingerprint"`
-	Filename      string                   `json:"filename"`
-	GitCommit     string                   `json:"git_commit"`
-	GitCommitInfo *gitview.BasicCommitInfo `json:"git_commit_info"`
-	GitRepoInfo   *gitview.GitRepoInfo     `json:"repo_info,omitempty"`
-	BuildUrl      string                   `json:"build_url"`
-	CommitUrl     string                   `json:"commit_url"`
-	RepoUrl       string                   `json:"repo_url"`
-	Name          string                   `json:"template_reference_name"`
-	TrailName     string                   `json:"trail_name"`
-	ExternalURLs  map[string]*URLInfo      `json:"external_urls,omitempty"`
-	Annotations   map[string]string        `json:"annotations,omitempty"`
 }
 
 const attestArtifactShortDesc = `Attest an artifact creation to a Kosli flow.  `
@@ -138,54 +109,9 @@ func newAttestArtifactCmd(out io.Writer) *cobra.Command {
 		Short:   attestArtifactShortDesc,
 		Long:    attestArtifactLongDesc,
 		Example: attestArtifactExample,
-		PreRunE: func(cmd *cobra.Command, args []string) error {
-			args, buildCmd, err := splitArtifactAndBuildArgs(cmd.ArgsLenAtDash(), args)
-			if err != nil {
-				return err
-			}
-			o.buildCmd = buildCmd
-
-			err = CustomMaximumNArgs(1, args)
-			if err != nil {
-				return err
-			}
-
-			err = validateBuildCommand(o.buildCmd, o.payload.Fingerprint)
-			if err != nil {
-				return err
-			}
-
-			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
-			if err != nil {
-				return errorBeforePrintingUsageUnlessLogin(cmd, err)
-			}
-
-			err = ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues)
-			if err != nil {
-				return fmt.Errorf("%s for --redact-commit-info", err.Error())
-			}
-
-			err = o.fingerprintOptions.validateArtifactArg(args, o.payload.Fingerprint, true)
-			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
-			}
-
-			if err := validateRepoFlags(o.repoURL, o.repoProvider, cmd.Flags().Changed("repo-url")); err != nil {
-				return err
-			}
-
-			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
-		},
+		PreRunE: o.validateInputs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.repoNameExplicit = cmd.Flags().Changed("repository")
-			o.usageHeaders = usageHeaders(cmd)
-			args = args[:len(args)-len(o.buildCmd)]
-			if len(o.buildCmd) > 0 {
-				if err := o.runBuild(args[0], cmd.InOrStdin(), out, cmd.ErrOrStderr()); err != nil {
-					return err
-				}
-			}
-			return o.run(args)
+			return o.runCommand(cmd, args, out)
 		},
 	}
 
@@ -221,6 +147,64 @@ func newAttestArtifactCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
+func (o *attestArtifactOptions) validateInputs(cmd *cobra.Command, args []string) error {
+	args, buildCmd, err := splitArtifactAndBuildArgs(cmd.ArgsLenAtDash(), args)
+	if err != nil {
+		return err
+	}
+	o.buildCmd = buildCmd
+
+	err = CustomMaximumNArgs(1, args)
+	if err != nil {
+		return err
+	}
+
+	err = validateBuildCommand(o.buildCmd, o.payload.Fingerprint)
+	if err != nil {
+		return err
+	}
+
+	err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
+	if err != nil {
+		return errorBeforePrintingUsageUnlessLogin(cmd, err)
+	}
+
+	err = ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues)
+	if err != nil {
+		return fmt.Errorf("%s for --redact-commit-info", err.Error())
+	}
+
+	err = o.fingerprintOptions.validateArtifactArg(args, o.payload.Fingerprint, true)
+	if err != nil {
+		return ErrorBeforePrintingUsage(cmd, err.Error())
+	}
+
+	if err := validateRepoFlags(o.repoURL, o.repoProvider, cmd.Flags().Changed("repo-url")); err != nil {
+		return err
+	}
+
+	return ValidateRegistryFlags(cmd, o.fingerprintOptions)
+}
+
+func (o *attestArtifactOptions) runCommand(cmd *cobra.Command, args []string, out io.Writer) error {
+	o.repoNameExplicit = cmd.Flags().Changed("repository")
+	o.usageHeaders = usageHeaders(cmd)
+	args = args[:len(args)-len(o.buildCmd)]
+	if len(o.buildCmd) > 0 {
+		if err := o.runBuild(args[0], cmd.InOrStdin(), out, cmd.ErrOrStderr()); err != nil {
+			return err
+		}
+	}
+	return o.run(args)
+}
+
+func (o *attestArtifactOptions) run(args []string) error {
+	if err := o.preparePayload(args); err != nil {
+		return err
+	}
+	return o.sendAttestations()
+}
+
 // splitArtifactAndBuildArgs splits the positional args at "--" (dash is
 // cobra's ArgsLenAtDash) into the artifact args and the build command.
 func splitArtifactAndBuildArgs(dash int, args []string) (artifactArgs, buildCmd []string, err error) {
@@ -245,220 +229,4 @@ func validateBuildCommand(buildCmd []string, fingerprint string) error {
 		return fmt.Errorf("--fingerprint cannot be combined with a build command")
 	}
 	return nil
-}
-
-// runBuild runs the build command, then fingerprints the artifact it built and
-// records the build in the attestation's annotations.
-func (o *attestArtifactOptions) runBuild(artifactName string, stdin io.Reader, stdout, stderr io.Writer) error {
-	var before string
-	// Only files: hashing a large directory twice would slow down every build.
-	if o.fingerprintOptions.artifactType == "file" {
-		before, _ = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
-	}
-
-	result, err := buildexec.Run(context.Background(), o.buildCmd, []string{"KOSLI_SHIM_DISABLED=1"}, stdin, stdout, stderr)
-	if err != nil {
-		return &buildFailedError{code: result.ExitCode, err: err}
-	}
-
-	o.payload.Fingerprint, err = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
-	if err != nil {
-		return &buildFailedError{
-			code: 1,
-			msg:  fmt.Sprintf("build command succeeded but artifact %s was not found: %v", artifactName, err),
-			err:  err,
-		}
-	}
-	// A warning only: reproducible builds legitimately rewrite identical bytes.
-	if before != "" && before == o.payload.Fingerprint {
-		logger.Warn("artifact %s was not modified by the build command", artifactName)
-	}
-
-	_, tokens := attestHosts()
-	secrets := append(strings.Split(os.Getenv("KOSLI_API_TOKEN"), ","), tokens...)
-	cmdline := maskSecrets(strings.Join(o.buildCmd, " "), os.Environ(), secrets...)
-	o.annotations = addBuildAnnotations(o.annotations, cmdline, result.Duration, o.recordBuildCommand)
-	return nil
-}
-
-var secretEnvNameRegexp = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH|PRIVATE|CERT|PAT\b)`)
-
-// maskSecrets replaces, in cmdline, the values of environment variables whose
-// names look secret, and every extra value, with "***".
-func maskSecrets(cmdline string, environ []string, extra ...string) string {
-	secrets := slices.Clone(extra)
-	for _, entry := range environ {
-		name, value, _ := strings.Cut(entry, "=")
-		if len(value) >= 6 && secretEnvNameRegexp.MatchString(name) {
-			secrets = append(secrets, value)
-		}
-	}
-	// Longest first, so a secret that contains another is masked whole.
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	for _, secret := range secrets {
-		if secret != "" {
-			cmdline = strings.ReplaceAll(cmdline, secret, "***")
-		}
-	}
-	return cmdline
-}
-
-// addBuildAnnotations adds the build command and duration to annotations,
-// keeping any value the user set for the same key.
-func addBuildAnnotations(annotations map[string]string, cmdline string, duration time.Duration, recordCommand bool) map[string]string {
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	derived := map[string]string{"build_duration_seconds": strconv.FormatFloat(duration.Seconds(), 'f', 1, 64)}
-	if recordCommand {
-		derived["build_command"] = cmdline
-	}
-	for key, value := range derived {
-		if _, ok := annotations[key]; !ok {
-			annotations[key] = value
-		}
-	}
-	return annotations
-}
-
-func (o *attestArtifactOptions) run(args []string) error {
-	var err error
-	if o.displayName != "" {
-		o.payload.Filename = o.displayName
-	} else {
-		if o.fingerprintOptions.artifactType == "dir" || o.fingerprintOptions.artifactType == "file" {
-			o.payload.Filename = filepath.Base(args[0])
-		} else {
-			o.payload.Filename = args[0]
-		}
-	}
-
-	// process external urls
-	o.payload.ExternalURLs, err = processExternalURLs(o.externalURLs, o.externalFingerprints)
-	if err != nil {
-		return err
-	}
-
-	o.payload.Annotations, err = processAnnotations(o.annotations)
-	if err != nil {
-		return err
-	}
-
-	if o.payload.Fingerprint == "" {
-		o.payload.Fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
-		if err != nil {
-			return err
-		}
-	}
-
-	if err := o.loadGitInfo(); err != nil {
-		return err
-	}
-
-	hosts, tokens := attestHosts()
-	var failures []string
-	for i, host := range hosts {
-		label := ""
-		if len(hosts) > 1 {
-			label = "[" + host + "] "
-			kosliClient.SetUsageHeaders(host, o.usageHeaders)
-		}
-		// The root command only sees the whole token list, so a DRY_RUN token for
-		// one host is checked here, as runMultiHost's per-host runs would.
-		dryRun := global.DryRun || tokens[i] == "DRY_RUN"
-		err := o.attestTo(host, tokens[i], dryRun)
-		switch {
-		case err == nil:
-			// Like runMultiHost, only the primary host's output is shown without --debug.
-			if dryRun {
-				break
-			}
-			if i == 0 {
-				logger.Info("artifact %s was attested with fingerprint: %s", o.payload.Filename, o.payload.Fingerprint)
-			} else {
-				logger.Debug("%sartifact %s was attested with fingerprint: %s", label, o.payload.Filename, o.payload.Fingerprint)
-			}
-		// A build command, if given, has already succeeded by the time run is reached.
-		case len(o.buildCmd) > 0 && !o.failOnAttestError && !isSetupError(err):
-			logger.Warn("%sthe build succeeded but the attestation was not recorded: %s", label, err)
-		case len(hosts) == 1:
-			return err
-		default:
-			failures = append(failures, fmt.Sprintf("[%s]\n%s", host, err))
-		}
-	}
-	if len(failures) > 0 {
-		return errors.New(strings.Join(failures, "\n"))
-	}
-	return nil
-}
-
-func (o *attestArtifactOptions) loadGitInfo() error {
-	gitView, err := gitview.New(o.srcRepoRoot)
-	if err != nil {
-		return err
-	}
-
-	commitInfo, err := gitView.GetCommitInfoFromCommitSHA(o.gitReference, false, o.redactedCommitInfo)
-	if err != nil {
-		return err
-	}
-	o.payload.GitRepoInfo, err = getGitRepoInfoFromEnvironment()
-	if err != nil {
-		logger.Warn("failed to get git repo info. %s", err.Error())
-	}
-	o.payload.GitRepoInfo = mergeGitRepoInfo(o.payload.GitRepoInfo, repoInfoOverrides{
-		id:           o.repoID,
-		name:         o.repoName,
-		url:          o.repoURL,
-		provider:     o.repoProvider,
-		nameExplicit: o.repoNameExplicit,
-	})
-	o.payload.GitCommit = commitInfo.Sha1
-	o.payload.GitCommitInfo = &commitInfo.BasicCommitInfo
-
-	o.payload.RepoUrl, err = gitView.RepoURL()
-	if err != nil {
-		logger.Warn("Repo URL will not be reported, %s", err.Error())
-	}
-	return nil
-}
-
-// attestHosts returns the hosts to attest to with their API tokens. A build
-// command bypasses runMultiHost, so the build runs once, and its attestation is
-// sent here to every host when --host and --api-token are comma-separated
-// lists of the same length.
-func attestHosts() (hosts, tokens []string) {
-	hosts, tokens = strings.Split(global.Host, ","), strings.Split(global.ApiToken, ",")
-	if hasMultipleHosts(hosts, tokens) {
-		return hosts, tokens
-	}
-	return []string{global.Host}, []string{global.ApiToken}
-}
-
-func (o *attestArtifactOptions) attestTo(host, token string, dryRun bool) error {
-	url, err := url.JoinPath(host, "api/v2/artifacts", global.Org, o.flowName)
-	if err != nil {
-		return err
-	}
-	_, err = kosliClient.Do(&requests.RequestParams{
-		Method:  http.MethodPost,
-		URL:     url,
-		Payload: o.payload,
-		DryRun:  dryRun,
-		Token:   token,
-	})
-	return err
-}
-
-// isSetupError reports a 4xx response other than 429, such as an invalid token
-// or an unknown flow: a mistake that persists until fixed, not an outage.
-// Responses the client retries (5xx, 429, 409) arrive as a plain error once
-// it gives up, so they are not APIErrors here.
-func isSetupError(err error) bool {
-	var apiErr *requests.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	return apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 && apiErr.StatusCode != http.StatusTooManyRequests
 }
