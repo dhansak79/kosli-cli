@@ -69,7 +69,12 @@ func TestRemoteDockerImageSha256ReadsManifestDigest(t *testing.T) {
 	client, err := requests.NewKosliClient("", 0, false, logger.NewLogger(io.Discard, io.Discard, false))
 	require.NoError(t, err)
 
-	got, err := RemoteDockerImageSha256(client, "team/app", "latest", registry.URL+"/v2", "fixture-token")
+	got, err := RemoteDockerImageSha256(client, RegistryManifestRequest{
+		Endpoint:  registry.URL + "/v2",
+		ImageName: "team/app",
+		Tag:       "latest",
+		Token:     "fixture-token",
+	})
 	require.NoError(t, err)
 	require.Equal(t, stubImageDigest, got)
 }
@@ -85,10 +90,12 @@ func TestRemoteDockerImageSha256ReportsManifestLookupErrors(t *testing.T) {
 	client, err := requests.NewKosliClient("", 0, false, logger.NewLogger(io.Discard, io.Discard, false))
 	require.NoError(t, err)
 
-	got, err := RemoteDockerImageSha256(client, "team/app", "latest", registry.URL+"/v2", "")
+	manifest := RegistryManifestRequest{Endpoint: registry.URL + "/v2", ImageName: "team/app", Tag: "latest"}
+	got, err := RemoteDockerImageSha256(client, manifest)
 	require.EqualError(t, err, "failed to get docker digest from registry: manifest missing")
 	require.Empty(t, got)
-	got, err = RemoteDockerImageSha256(client, "team/app", "latest", "://", "")
+	manifest.Endpoint = "://"
+	got, err = RemoteDockerImageSha256(client, manifest)
 	require.ErrorContains(t, err, "failed to build registry URL")
 	require.Empty(t, got)
 }

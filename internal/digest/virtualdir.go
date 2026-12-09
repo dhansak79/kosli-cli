@@ -47,7 +47,7 @@ func SingleVirtualFile(files []VirtualFile) (VirtualFile, bool) {
 // directory containing exactly these files, without touching the disk. No
 // files is an empty directory, whose fingerprint is the sha256 of no input.
 //
-// It reproduces calculateDirContentSha256 exactly: walk the tree in
+// It reproduces the directory walk in DirSha256 exactly: walk the tree in
 // filepath.WalkDir order -- which is lexical by name within each directory,
 // depth-first, with directories and files interleaved -- and append, for every
 // entry, the hex sha256 of its base name, plus for files the hex sha256 of
@@ -198,7 +198,7 @@ func buildVirtualTree(files []VirtualFile) (*virtualNode, error) {
 }
 
 // walkIncluded visits this node's children in WalkDir order, skipping excluded
-// entries as calculateDirContentSha256 does: an excluded directory takes its
+// entries as DirSha256 does: an excluded directory takes its
 // subtree with it, and the protected path is kept whatever the rules say.
 // A nil logger is allowed for callers that only want the visits.
 func (n *virtualNode) walkIncluded(dir string, excluded map[string]bool, protected string, logger *logger.Logger,

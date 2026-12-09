@@ -71,7 +71,12 @@ func (r *gcpRegistryResolver) Resolve(image string) (string, error) {
 	}
 	r.log.Debug("Artifact Registry API lookup failed for %q, reading the manifest instead: %v", image, apiErr)
 
-	hex, err = digest.RemoteDockerImageSha256(r.client, path, tag, "https://"+host+"/v2", tok.AccessToken)
+	hex, err = digest.RemoteDockerImageSha256(r.client, digest.RegistryManifestRequest{
+		Endpoint:  "https://" + host + "/v2",
+		ImageName: path,
+		Tag:       tag,
+		Token:     tok.AccessToken,
+	})
 	if err != nil {
 		return "", err
 	}
