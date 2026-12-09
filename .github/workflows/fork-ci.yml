@@ -1,0 +1,50 @@
+name: Fork CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-checks:
+    name: Go build and offline tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KOSLI_TESTS: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Compile all Go tests
+        run: go test ./... -run '^$'
+
+      - name: Vet Go packages
+        run: go vet ./...
+
+      - name: Test offline packages with the race detector
+        run: go test -short -race -count=1 ./internal/kube ./internal/sonar ./internal/requests
+
+      - name: Test offline CLI regressions with the race detector
+        run: |
+          artifact='AttestArtifact(BuildCommand.*|BuildReportsDeliveryFailuresInHostOrder|FailOnAttestError.*|MissingArtifactFailsUnderDryRun|Payload_RepoInfoOmittedWhenNil|RegistryFlagValidation)'
+          build='SplitArtifactAndBuildArgs|MaskSecrets|AddBuildAnnotations'
+          workflows='EvaluateServerSideTestSuite|SnapshotAzureAppsFlagsTestSuite|PrintReposListAsTableRendersBlankTagsCell|DocsCommandTestSuite'
+          sonar='ParseSonarReportTask|ExtractSonarReportTaskSelectsRootFile|SonarFixtureClientReadsAuthorizedJSON'
+          # Several CLI integration suites require a live server even in short mode.
+          go test -short -race -count=1 -run "^Test($artifact|$build|$workflows|$sonar)$" ./cmd/kosli
