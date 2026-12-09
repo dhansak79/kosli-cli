@@ -170,10 +170,19 @@ func (root policyRoot) bundleFiles() (map[string]string, error) {
 
 // directoryFiles collects every file below root outside a dot-directory,
 // keyed by its path relative to it. Files the evaluator does not load still
-// travel, so a policy's notes stay with it.
+// travel, so a policy's notes stay with it. Reads go through an os.Root, so a
+// link is followed only to a file inside root: the directory may come from a
+// checkout its sender did not write, and what leaves this machine must be what
+// they pointed at.
 func (root policyRoot) directoryFiles() (map[string]string, error) {
-	directory := policyDirectoryFiles{root: root.ref, files: map[string]string{}}
-	if err := filepath.WalkDir(root.ref, directory.collect); err != nil {
+	confined, err := os.OpenRoot(root.ref)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read policy directory: %w", err)
+	}
+	defer func() { _ = confined.Close() }()
+
+	directory := policyDirectoryFiles{root: root.ref, confined: confined, files: map[string]string{}}
+	if err := fs.WalkDir(confined.FS(), ".", directory.collect); err != nil {
 		return nil, err
 	}
 	if len(directory.files) == 0 {
@@ -185,33 +194,30 @@ func (root policyRoot) directoryFiles() (map[string]string, error) {
 }
 
 type policyDirectoryFiles struct {
-	root  string
-	files map[string]string
+	root     string
+	confined *os.Root
+	files    map[string]string
 }
 
-func (directory policyDirectoryFiles) collect(path string, entry fs.DirEntry, walkErr error) error {
+func (directory policyDirectoryFiles) collect(name string, entry fs.DirEntry, walkErr error) error {
 	if walkErr != nil {
 		return walkErr
 	}
 	if entry.IsDir() {
 		// .git and .github belong to the repository a policy is kept in,
 		// not to the policy.
-		if path != directory.root && strings.HasPrefix(entry.Name(), ".") {
-			return filepath.SkipDir
+		if name != "." && strings.HasPrefix(entry.Name(), ".") {
+			return fs.SkipDir
 		}
 		return nil
 	}
-	source, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("failed to read policy file: %w", err)
-	}
-	name, err := filepath.Rel(directory.root, path)
+	source, err := policyDirectoryFile(directory.confined, directory.root, name, entry)
 	if err != nil {
 		return err
 	}
-	// Relative paths reach the API spelled one way, whatever this machine
-	// spells them with.
-	directory.files[filepath.ToSlash(name)] = string(source)
+	// fs.WalkDir names are slash-separated on every platform, which is how
+	// relative paths reach the API.
+	directory.files[name] = source
 	return nil
 }
 
