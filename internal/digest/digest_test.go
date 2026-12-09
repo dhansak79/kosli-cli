@@ -1152,7 +1152,12 @@ func (suite *DigestTestSuite) TestRemoteDockerImageSha256() {
 			}
 			client, clientErr := requests.NewKosliClient("", 1, false, logger.NewStandardLogger())
 			require.NoErrorf(suite.T(), clientErr, "TestRemoteDockerImageSha256: client construction must not fail")
-			actual, err := RemoteDockerImageSha256(client, t.localImageName, t.localImageTag, "http://localhost:5001/v2", "secret")
+			actual, err := RemoteDockerImageSha256(client, RegistryManifestRequest{
+				Endpoint:  "http://localhost:5001/v2",
+				ImageName: t.localImageName,
+				Tag:       t.localImageTag,
+				Token:     "secret",
+			})
 			if t.want.expectError {
 				require.Errorf(suite.T(), err, "TestRemoteDockerImageSha256: error was expected")
 			} else {
