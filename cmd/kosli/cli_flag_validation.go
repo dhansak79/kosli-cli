@@ -108,7 +108,7 @@ func (names flagNames) String() string {
 // it: refreshing a login would send its refresh token to Kosli.
 func RequireGlobalFlags(global *GlobalOpts, fields []string) error {
 	if err := useLoginForRequiredToken(global, fields); err != nil {
-		return err
+		return &storedLoginError{err}
 	}
 
 	options := reflect.ValueOf(*global)
