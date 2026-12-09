@@ -61,7 +61,14 @@ func (suite *AWSTestSuite) TestGetS3Data() {
 	} {
 		suite.Run(t.name, func() {
 			skipIfCredsUnset(suite.T(), t.requireEnvVars, t.creds)
-			data, err := t.creds.GetS3Data(t.bucketName, t.includePaths, nil, t.excludePaths, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+			data, err := t.creds.GetS3Data(S3SnapshotOptions{
+				Bucket: t.bucketName,
+				Filter: S3ObjectFilter{
+					IncludePaths: t.includePaths,
+					ExcludePaths: t.excludePaths,
+				},
+				Limits: DefaultDownloadLimits,
+			}, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
 				"GetS3Data() error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {

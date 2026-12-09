@@ -40,8 +40,16 @@ func (suite *AWSTestSuite) TestGetS3DataFromClient() {
 				DownloadObjectErr: t.downloadErr,
 			}
 
-			data, err := getS3DataFromClient(client, fakeS3TestBucketName, t.includePaths,
-				t.includeRegex, t.excludePaths, t.excludeRegex, DefaultDownloadLimits, logger.NewStandardLogger())
+			data, err := getS3DataFromClient(client, S3SnapshotOptions{
+				Bucket: fakeS3TestBucketName,
+				Filter: S3ObjectFilter{
+					IncludePaths: t.includePaths,
+					IncludeRegex: t.includeRegex,
+					ExcludePaths: t.excludePaths,
+					ExcludeRegex: t.excludeRegex,
+				},
+				Limits: DefaultDownloadLimits,
+			}, logger.NewStandardLogger())
 
 			if t.wantErr {
 				require.Error(suite.T(), err)
@@ -298,8 +306,16 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientReportsNothingToFingerprintAsA
 			client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: t.objects}
 			var info, warnings bytes.Buffer
 
-			data, err := getS3DataFromClient(client, fakeS3TestBucketName, t.includePaths, t.includeRegex,
-				t.excludePaths, t.excludeRegex, DefaultDownloadLimits, logger.NewLogger(&info, &warnings, false))
+			data, err := getS3DataFromClient(client, S3SnapshotOptions{
+				Bucket: fakeS3TestBucketName,
+				Filter: S3ObjectFilter{
+					IncludePaths: t.includePaths,
+					IncludeRegex: t.includeRegex,
+					ExcludePaths: t.excludePaths,
+					ExcludeRegex: t.excludeRegex,
+				},
+				Limits: DefaultDownloadLimits,
+			}, logger.NewLogger(&info, &warnings, false))
 
 			require.NoError(suite.T(), err)
 			require.Equal(suite.T(), []*S3Data{{
@@ -326,8 +342,16 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientFilterEquivalence() {
 
 	fingerprint := func(objects map[string][]byte, includePaths, includeRegex, excludePaths, excludeRegex []string) string {
 		client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}
-		data, err := getS3DataFromClient(client, fakeS3TestBucketName, includePaths,
-			includeRegex, excludePaths, excludeRegex, DefaultDownloadLimits, logger.NewStandardLogger())
+		data, err := getS3DataFromClient(client, S3SnapshotOptions{
+			Bucket: fakeS3TestBucketName,
+			Filter: S3ObjectFilter{
+				IncludePaths: includePaths,
+				IncludeRegex: includeRegex,
+				ExcludePaths: excludePaths,
+				ExcludeRegex: excludeRegex,
+			},
+			Limits: DefaultDownloadLimits,
+		}, logger.NewStandardLogger())
 		require.NoError(suite.T(), err)
 		require.Len(suite.T(), data, 1)
 		require.Len(suite.T(), data[0].Digests, 1)
@@ -398,7 +422,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientRejectsKeysWithDotDotSegments(
 		},
 	}
 
-	_, err := getS3DataFromClient(poisoned, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(poisoned, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.Error(suite.T(), err, "a key containing a \"..\" segment must fail the snapshot instead of silently overwriting another object's download")
 	require.Contains(suite.T(), err.Error(), "uploads/user-a/../../protected/release.bin")
 }
@@ -427,7 +451,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientObjectAndPrefixCollideAreAnErr
 func requireS3CollisionError(t *testing.T, objects map[string][]byte) string {
 	t.Helper()
 	client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}
-	_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "--exclude-regex")
 	return err.Error()
@@ -459,9 +483,9 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientKeepsTodaysLayoutForUnusualKey
 		},
 	}
 
-	unusualData, err := getS3DataFromClient(unusual, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	unusualData, err := getS3DataFromClient(unusual, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
-	todayData, err := getS3DataFromClient(today, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	todayData, err := getS3DataFromClient(today, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), unusualData, 1)
 	require.Len(suite.T(), todayData, 1)

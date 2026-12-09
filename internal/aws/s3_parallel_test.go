@@ -93,7 +93,7 @@ func bucketOf(n int, size int, delay time.Duration) (*trackingDownloader, []s3Ob
 
 func (suite *S3ParallelTestSuite) TestMakesExactlyOneCallPerObject() {
 	client, listing := bucketOf(60, 8, 0)
-	parallel, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 8, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+	parallel, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 8, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), client.calls, 60)
 	for key, n := range client.calls {
@@ -101,14 +101,14 @@ func (suite *S3ParallelTestSuite) TestMakesExactlyOneCallPerObject() {
 	}
 
 	sequential, _ := bucketOf(60, 8, 0)
-	want, err := fingerprintS3Objects(sequential, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 1, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+	want, err := fingerprintS3Objects(sequential, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 1, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), want, parallel)
 }
 
 func (suite *S3ParallelTestSuite) TestRespectsTheConcurrencyBound() {
 	client, listing := bucketOf(40, 8, 5*time.Millisecond)
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 4, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+	_, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 4, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.LessOrEqual(suite.T(), client.maxInFlight, 4)
 	require.GreaterOrEqual(suite.T(), client.maxInFlight, 2, "downloads must actually overlap for the bound to be tested")
@@ -118,7 +118,7 @@ func (suite *S3ParallelTestSuite) TestRespectsTheConcurrencyBound() {
 // eight 100-byte objects, the budget allows two.
 func (suite *S3ParallelTestSuite) TestRespectsTheByteBudget() {
 	client, listing := bucketOf(20, 100, 5*time.Millisecond)
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 8, BytesInFlight: 250}, logger.NewStandardLogger())
+	_, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 8, BytesInFlight: 250}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.LessOrEqual(suite.T(), client.maxBytesInFlight, int64(250))
 	require.LessOrEqual(suite.T(), client.maxInFlight, 2)
@@ -145,7 +145,7 @@ func (suite *S3ParallelTestSuite) TestAnObjectLargerThanTheBudgetRunsAlone() {
 		return nil
 	}
 
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 8, BytesInFlight: 250}, logger.NewStandardLogger())
+	_, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 8, BytesInFlight: 250}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), 1, aloneChecks)
 	require.Equal(suite.T(), 1, client.calls[big])
@@ -182,7 +182,7 @@ func (suite *S3ParallelTestSuite) TestFingerprintIsIndependentOfCompletionOrder(
 			time.Sleep(d)
 			return nil
 		}
-		got, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 8, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+		got, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 8, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 		require.NoError(suite.T(), err)
 		require.Equal(suite.T(), want, got, "round %d", round)
 	}
@@ -215,7 +215,7 @@ func (suite *S3ParallelTestSuite) TestATransportErrorStopsRemainingWork() {
 		}
 	}
 
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 2, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+	_, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 2, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 	require.Error(suite.T(), err)
 	require.ErrorIs(suite.T(), err, errBoom)
 	require.Contains(suite.T(), err.Error(), fmt.Sprintf("object key [%s]", failingKey))
@@ -225,8 +225,7 @@ func (suite *S3ParallelTestSuite) TestATransportErrorStopsRemainingWork() {
 func (suite *S3ParallelTestSuite) TestLimitsReachTheDownloader() {
 	for _, limit := range []int{1, 4} {
 		client, _ := bucketOf(12, 8, 3*time.Millisecond)
-		_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil,
-			DownloadLimits{Concurrency: limit, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+		_, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: limit, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 		require.NoError(suite.T(), err)
 		require.Len(suite.T(), client.calls, 12)
 		require.LessOrEqual(suite.T(), client.maxInFlight, limit)
@@ -239,7 +238,16 @@ func (suite *S3ParallelTestSuite) TestLimitsReachTheDownloader() {
 // One goroutine per object would be hundreds of megabytes of idle stacks on a
 // large bucket.
 func (suite *S3ParallelTestSuite) TestGoroutinesDoNotScaleWithTheBucket() {
-	const objects, concurrency = 2000, 4
+	suite.checkWorkerBound(2000, 4, "goroutines during the run must be bounded by the concurrency, not the object count")
+}
+
+// A concurrency far above the object count must not start idle workers.
+func (suite *S3ParallelTestSuite) TestWorkersAreClampedToTheWork() {
+	suite.checkWorkerBound(3, 50000, "workers must be bounded by the objects to download")
+}
+
+func (suite *S3ParallelTestSuite) checkWorkerBound(objects, concurrency int, message string) {
+	suite.T().Helper()
 	client, listing := bucketOf(objects, 8, 0)
 	before := runtime.NumGoroutine()
 	var peak int
@@ -250,29 +258,10 @@ func (suite *S3ParallelTestSuite) TestGoroutinesDoNotScaleWithTheBucket() {
 		return nil
 	}
 
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: concurrency, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
+	_, err := fingerprintS3Objects(client, listing, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: concurrency, BytesInFlight: 1 << 30}}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), client.calls, objects)
-	require.LessOrEqual(suite.T(), peak, before+concurrency+8,
-		"goroutines during the run must be bounded by the concurrency, not the object count")
-}
-
-// A concurrency far above the object count must not start idle workers.
-func (suite *S3ParallelTestSuite) TestWorkersAreClampedToTheWork() {
-	client, listing := bucketOf(3, 8, 0)
-	before := runtime.NumGoroutine()
-	var peak int
-	client.hook = func(_ context.Context, _ string) error {
-		suite.mu().Lock()
-		peak = max(peak, runtime.NumGoroutine())
-		suite.mu().Unlock()
-		return nil
-	}
-
-	_, err := fingerprintS3Objects(client, fakeS3TestBucketName, listing, DownloadLimits{Concurrency: 50000, BytesInFlight: 1 << 30}, logger.NewStandardLogger())
-	require.NoError(suite.T(), err)
-	require.Len(suite.T(), client.calls, 3)
-	require.LessOrEqual(suite.T(), peak, before+3+8, "workers must be bounded by the objects to download")
+	require.LessOrEqual(suite.T(), peak, before+min(objects, concurrency)+8, message)
 }
 
 func (suite *S3ParallelTestSuite) TestDefaultLimitsAreSane() {

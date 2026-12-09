@@ -41,8 +41,13 @@ func checksummedBucket(objects map[string][]byte) *FakeS3Client {
 
 func snapshotMetadata(t *testing.T, client S3API, excludePaths []string) ([]*S3Data, error) {
 	t.Helper()
-	return getS3DataFromMetadataClient(client, fakeS3TestBucketName, nil, nil, excludePaths, nil,
-		DefaultDownloadLimits, false, logger.NewStandardLogger())
+	return getS3DataFromMetadataClient(client, S3SnapshotOptions{
+		Bucket: fakeS3TestBucketName,
+		Filter: S3ObjectFilter{
+			ExcludePaths: excludePaths,
+		},
+		Limits: DefaultDownloadLimits,
+	}, false, logger.NewStandardLogger())
 }
 
 // snapshotSkippingUnusable snapshots with unusable checksums skipped and
@@ -50,8 +55,7 @@ func snapshotMetadata(t *testing.T, client S3API, excludePaths []string) ([]*S3D
 func snapshotSkippingUnusable(t *testing.T, client S3API) ([]*S3Data, string, error) {
 	t.Helper()
 	var warnings bytes.Buffer
-	data, err := getS3DataFromMetadataClient(client, fakeS3TestBucketName, nil, nil, nil, nil,
-		DefaultDownloadLimits, true, logger.NewLogger(io.Discard, &warnings, false))
+	data, err := getS3DataFromMetadataClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, true, logger.NewLogger(io.Discard, &warnings, false))
 	return data, warnings.String(), err
 }
 
@@ -99,8 +103,13 @@ func (suite *S3MetadataTestSuite) TestMatchesContentMode() {
 		{name: "filters that leave nothing", objects: map[string][]byte{"filtered/out.txt": []byte("o")}, excludePaths: []string{"filtered/"}},
 	} {
 		suite.Run(t.name, func() {
-			content, err := getS3DataFromClient(checksummedBucket(t.objects), fakeS3TestBucketName, nil, nil, t.excludePaths, nil,
-				DefaultDownloadLimits, logger.NewStandardLogger())
+			content, err := getS3DataFromClient(checksummedBucket(t.objects), S3SnapshotOptions{
+				Bucket: fakeS3TestBucketName,
+				Filter: S3ObjectFilter{
+					ExcludePaths: t.excludePaths,
+				},
+				Limits: DefaultDownloadLimits,
+			}, logger.NewStandardLogger())
 			require.NoError(suite.T(), err)
 
 			metadata, err := snapshotMetadata(suite.T(), checksummedBucket(t.objects), t.excludePaths)
@@ -198,8 +207,13 @@ func (suite *S3MetadataTestSuite) TestReadsMetadataNotContent() {
 	downloads := &recordingDownloader{S3API: &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects, Checksums: checksums}}
 	client := &countingHeader{S3API: downloads}
 
-	data, err := getS3DataFromMetadataClient(client, fakeS3TestBucketName, nil, nil, []string{"filtered/"}, nil,
-		DefaultDownloadLimits, false, logger.NewStandardLogger())
+	data, err := getS3DataFromMetadataClient(client, S3SnapshotOptions{
+		Bucket: fakeS3TestBucketName,
+		Filter: S3ObjectFilter{
+			ExcludePaths: []string{"filtered/"},
+		},
+		Limits: DefaultDownloadLimits,
+	}, false, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), data, 1)
 	require.Equal(suite.T(), []string{".kosli_ignore"}, downloads.downloadedKeys(), "only the ignore file may be downloaded")
@@ -214,14 +228,12 @@ func (suite *S3MetadataTestSuite) TestALoneIgnoreFileNeedsNoChecksum() {
 	downloads := &recordingDownloader{S3API: &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}}
 	client := &countingHeader{S3API: downloads}
 
-	metadata, err := getS3DataFromMetadataClient(client, fakeS3TestBucketName, nil, nil, nil, nil,
-		DefaultDownloadLimits, false, logger.NewStandardLogger())
+	metadata, err := getS3DataFromMetadataClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, false, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), []string{".kosli_ignore"}, downloads.downloadedKeys())
 	require.Empty(suite.T(), client.calls, "the ignore file must not be read through HeadObject")
 
-	content, err := getS3DataFromClient(&FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}, fakeS3TestBucketName,
-		nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	content, err := getS3DataFromClient(&FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), content, metadata)
 }
@@ -234,8 +246,7 @@ func (suite *S3MetadataTestSuite) TestHeadsAreBoundedByConcurrencyNotBytes() {
 	}
 	client := &countingHeader{S3API: checksummedBucket(objects), delay: 5 * time.Millisecond}
 
-	_, err := getS3DataFromMetadataClient(client, fakeS3TestBucketName, nil, nil, nil, nil,
-		DownloadLimits{Concurrency: 4, BytesInFlight: 1}, false, logger.NewStandardLogger())
+	_, err := getS3DataFromMetadataClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DownloadLimits{Concurrency: 4, BytesInFlight: 1}}, false, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), client.calls, 40)
 	require.LessOrEqual(suite.T(), client.maxInFlight, 4)
@@ -439,8 +450,13 @@ func (suite *S3MetadataTestSuite) TestSkippingUnusableMatchesExcludingThem() {
 			}
 			client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: t.objects, Checksums: checksums, LastModified: t.lastModified}
 
-			excluded, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, excludeRegex,
-				DefaultDownloadLimits, logger.NewStandardLogger())
+			excluded, err := getS3DataFromClient(client, S3SnapshotOptions{
+				Bucket: fakeS3TestBucketName,
+				Filter: S3ObjectFilter{
+					ExcludeRegex: excludeRegex,
+				},
+				Limits: DefaultDownloadLimits,
+			}, logger.NewStandardLogger())
 			require.NoError(suite.T(), err)
 
 			skipped, _, err := snapshotSkippingUnusable(suite.T(), client)

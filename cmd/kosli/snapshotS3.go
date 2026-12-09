@@ -191,11 +191,20 @@ func (o *snapshotS3Options) run(args []string) error {
 }
 
 func (o *snapshotS3Options) harvest() ([]*aws.S3Data, error) {
-	if o.fingerprintSource == fingerprintSourceMetadata {
-		return o.awsStaticCreds.GetS3DataFromMetadata(o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex,
-			o.downloadLimits, o.skipUnusable, logger)
+	options := aws.S3SnapshotOptions{
+		Bucket: o.bucket,
+		Filter: aws.S3ObjectFilter{
+			IncludePaths: o.includePaths,
+			IncludeRegex: o.includeRegex,
+			ExcludePaths: o.excludePaths,
+			ExcludeRegex: o.excludeRegex,
+		},
+		Limits: o.downloadLimits,
 	}
-	return o.awsStaticCreds.GetS3Data(o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex, o.downloadLimits, logger)
+	if o.fingerprintSource == fingerprintSourceMetadata {
+		return o.awsStaticCreds.GetS3DataFromMetadata(options, o.skipUnusable, logger)
+	}
+	return o.awsStaticCreds.GetS3Data(options, logger)
 }
 
 func (o *snapshotS3Options) validateSkipUnusable() error {

@@ -19,7 +19,11 @@ func (suite *AWSTestSuite) TestShouldExcludePath() {
 		s3CombinedPathFilterCases(),
 	) {
 		suite.Run(t.name, func() {
-			got := shouldExcludePath(t.key, t.includePaths, mustCompile(t.includeRegex), t.excludePaths, mustCompile(t.excludeRegex))
+			filter := s3CompiledFilter{
+				include: s3PathFilter{paths: t.includePaths, regex: mustCompile(t.includeRegex)},
+				exclude: s3PathFilter{paths: t.excludePaths, regex: mustCompile(t.excludeRegex)},
+			}
+			got := filter.shouldExcludePath(t.key)
 			require.Equal(suite.T(), t.wantExclude, got)
 		})
 	}
