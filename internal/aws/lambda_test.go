@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
@@ -113,7 +114,12 @@ func (suite *AWSTestSuite) TestProcessOneLambdaFunc() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			got, err := processOneLambdaFunc(lastModified, t.codeSha256, functionName, t.packageType)
+			got, err := processOneLambdaFunc(&lambda.GetFunctionConfigurationOutput{
+				LastModified: aws.String(lastModified),
+				CodeSha256:   aws.String(t.codeSha256),
+				FunctionName: aws.String(functionName),
+				PackageType:  t.packageType,
+			})
 			require.False(suite.T(), (err != nil) != t.wantErr,
 				"processOneLambdaFunc() error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {

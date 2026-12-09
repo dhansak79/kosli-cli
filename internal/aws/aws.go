@@ -2,8 +2,6 @@ package aws
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,10 +19,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
-	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/kosli-dev/cli/internal/digest"
-	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
 	"golang.org/x/sync/semaphore"
 )
@@ -34,19 +30,8 @@ type S3EnvRequest struct {
 	Artifacts []*S3Data `json:"artifacts"`
 }
 
-// LambdaEnvRequest represents the PUT request body to be sent to kosli from a server
-type LambdaEnvRequest struct {
-	Artifacts []*LambdaData `json:"artifacts"`
-}
-
 // S3Data represents the harvested S3 artifacts data
 type S3Data struct {
-	Digests               map[string]string `json:"digests"`
-	LastModifiedTimestamp int64             `json:"creationTimestamp"`
-}
-
-// LambdaData represents the harvested Lambda artifacts data
-type LambdaData struct {
 	Digests               map[string]string `json:"digests"`
 	LastModifiedTimestamp int64             `json:"creationTimestamp"`
 }
@@ -201,171 +186,6 @@ var NewLambdaClientFunc = defaultNewLambdaClient
 // ResetLambdaClientFactory restores the default (real AWS) client factory.
 func ResetLambdaClientFactory() {
 	NewLambdaClientFunc = defaultNewLambdaClient
-}
-
-// getFilteredLambdaFuncs fetches a filtered set of lambda functions recursively (50 at a time) and returns a list of FunctionConfiguration
-// and the number of functions listed before filtering.
-// filter is pre-compiled by the caller, so its regex patterns are not re-compiled per function or per page
-func getFilteredLambdaFuncs(client LambdaAPI, nextMarker *string, allFunctions *[]types.FunctionConfiguration,
-	filter *filters.CompiledResourceFilter) (*[]types.FunctionConfiguration, int, error) {
-	params := &lambda.ListFunctionsInput{}
-	if nextMarker != nil {
-		params.Marker = nextMarker
-	}
-
-	listFunctionsOutput, err := client.ListFunctions(context.TODO(), params)
-	if err != nil {
-		return allFunctions, 0, err
-	}
-	listed := len(listFunctionsOutput.Functions)
-
-	if !filter.IsSet() {
-		*allFunctions = append(*allFunctions, listFunctionsOutput.Functions...)
-	} else {
-		for _, f := range listFunctionsOutput.Functions {
-			included, err := filter.ShouldInclude(*f.FunctionName)
-			if err != nil {
-				return allFunctions, listed, err
-			}
-			if included {
-				*allFunctions = append(*allFunctions, f)
-			}
-		}
-	}
-
-	if listFunctionsOutput.NextMarker != nil {
-		_, listedOnLaterPages, err := getFilteredLambdaFuncs(client, listFunctionsOutput.NextMarker, allFunctions, filter)
-		listed += listedOnLaterPages
-		if err != nil {
-			return allFunctions, listed, err
-		}
-	}
-	return allFunctions, listed, nil
-}
-
-// GetLambdaPackageData returns a digest and metadata of a Lambda function package
-func (staticCreds *AWSStaticCreds) GetLambdaPackageData(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
-	client, err := NewLambdaClientFunc(staticCreds)
-	if err != nil {
-		return []*LambdaData{}, err
-	}
-	return getLambdaPackageDataFromClient(client, filter, logger)
-}
-
-// getLambdaPackageDataFromClient fetches Lambda function data using the provided LambdaAPI client.
-func getLambdaPackageDataFromClient(client LambdaAPI, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
-	lambdaData := []*LambdaData{}
-
-	// compile the filter patterns once, instead of once per function and per page
-	compiledFilter := filter.Compile()
-
-	filteredFunctions, listed, err := getFilteredLambdaFuncs(client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
-	if err != nil {
-		return lambdaData, err
-	}
-	compiledFilter.WarnIfLeftOutAll(listed, len(*filteredFunctions), "lambda functions", logger)
-
-	var (
-		wg    sync.WaitGroup
-		mutex = &sync.Mutex{}
-	)
-
-	// run concurrently
-	errs := make(chan error, 1) // Buffered only for the first error
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel() // Make sure it's called to release resources even if no errors
-
-	for _, function := range *filteredFunctions {
-		wg.Add(1)
-		go func(functionName string) {
-			defer wg.Done()
-			// Check if any error occurred in any other gorouties:
-			select {
-			case <-ctx.Done():
-				return // Error somewhere, terminate
-			default: // Default is a must to avoid blocking
-			}
-			oneLambdaData, err := getAndProcessOneLambdaFunc(client, functionName)
-			if err != nil {
-				// Non-blocking send of error
-				select {
-				case errs <- err:
-				default:
-				}
-				cancel() // send cancel signal to goroutines
-				return
-			}
-
-			mutex.Lock()
-			lambdaData = append(lambdaData, oneLambdaData)
-			mutex.Unlock()
-
-		}(*function.FunctionName)
-
-	}
-
-	wg.Wait()
-	// Return (first) error, if any:
-	if ctx.Err() != nil {
-		return lambdaData, <-errs
-	}
-
-	return lambdaData, nil
-}
-
-// getAndProcessOneLambdaFunc get a lambda function by its name and return a LambdaData object from it
-func getAndProcessOneLambdaFunc(client LambdaAPI, functionName string) (*LambdaData, error) {
-	params := &lambda.GetFunctionConfigurationInput{
-		FunctionName: aws.String(functionName),
-	}
-
-	function, err := client.GetFunctionConfiguration(context.TODO(), params)
-	if err != nil {
-		return &LambdaData{}, err
-	}
-
-	lambdaData, err := processOneLambdaFunc(aws.ToString(function.LastModified), aws.ToString(function.CodeSha256), aws.ToString(function.FunctionName), function.PackageType)
-	if err != nil {
-		return lambdaData, err
-	}
-
-	return lambdaData, nil
-}
-
-// processOneLambdaFunc returns LambdaData object from lambda function attributes
-func processOneLambdaFunc(lastModified, codeSha256, functionName string, packageType types.PackageType) (*LambdaData, error) {
-	lambdaData := &LambdaData{}
-	lastModifiedTimestamp, err := formatLambdaLastModified(lastModified)
-	if err != nil {
-		return lambdaData, err
-	}
-	lambdaData.LastModifiedTimestamp = lastModifiedTimestamp.Unix()
-	lambdaData.Digests = map[string]string{functionName: codeSha256}
-
-	if packageType == types.PackageTypeZip {
-		lambdaData.Digests[functionName], err = decodeBase64Sha256(codeSha256)
-		if err != nil {
-			return lambdaData, err
-		}
-	}
-
-	return lambdaData, nil
-}
-
-// formatLambdaLastModified converts string lastModified to time object
-func formatLambdaLastModified(lastModified string) (time.Time, error) {
-	layout := "2006-01-02T15:04:05.000+0000"
-	return time.Parse(layout, lastModified)
-}
-
-// decodeBase64Sha256 converts a Base64 SHA256 digest, the form AWS reports
-// stored digests in, into the hex form Kosli fingerprints use.
-func decodeBase64Sha256(fingerprint string) (string, error) {
-	sha256base64, err := base64.StdEncoding.DecodeString(fingerprint)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(sha256base64), nil
 }
 
 // shouldExcludePath checks if a bucket object should be excluded.
