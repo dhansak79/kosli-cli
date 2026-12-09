@@ -60,7 +60,7 @@ func (r *recordingDownloader) downloadedKeys() []string {
 
 func snapshotFake(t *testing.T, client S3API) (artifactName, fingerprint string) {
 	t.Helper()
-	data, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	data, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(t, err)
 	require.Len(t, data, 1)
 	require.Len(t, data[0].Digests, 1)
@@ -187,7 +187,13 @@ func (suite *S3FingerprintTestSuite) TestDownloadsExactlyTheContributingObjects(
 		"scratch.tmp":      []byte("tmp"),
 		"filtered/out.txt": []byte("out"),
 	}}}
-	data, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, []string{"filtered/"}, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	data, err := getS3DataFromClient(client, S3SnapshotOptions{
+		Bucket: fakeS3TestBucketName,
+		Filter: S3ObjectFilter{
+			ExcludePaths: []string{"filtered/"},
+		},
+		Limits: DefaultDownloadLimits,
+	}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), data, 1)
 	require.Equal(suite.T(), []string{".kosli_ignore", "app.js", "lib/util.js"}, client.downloadedKeys())
@@ -219,7 +225,7 @@ func (suite *S3FingerprintTestSuite) TestObjectsNeverLandUnderTheirKeyAndDoNotLi
 		}
 	}
 
-	_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.False(suite.T(), nilFile, "the transfer manager must be handed a real file")
 	require.Empty(suite.T(), keyLikeNames, "the local file name must owe nothing to the key")
@@ -240,7 +246,7 @@ func (suite *S3FingerprintTestSuite) TestAMalformedIgnoreRuleFailsTheSnapshot() 
 			client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: map[string][]byte{
 				".kosli_ignore": []byte(rule + "\n"), "app.js": []byte("app"),
 			}}
-			_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+			_, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 			require.Error(suite.T(), err)
 			require.Contains(suite.T(), err.Error(), "the bucket's .kosli_ignore holds a rule that cannot be applied")
 			require.Contains(suite.T(), err.Error(), rule)
@@ -252,7 +258,7 @@ func (suite *S3FingerprintTestSuite) TestADownloadErrorNamesTheKey() {
 	client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: map[string][]byte{
 		"README.md": []byte(fakeReadmeBody), "notes.txt": []byte(fakeNotesBody),
 	}, DownloadObjectErr: os.ErrDeadlineExceeded}
-	_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(client, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.Error(suite.T(), err)
 	require.ErrorIs(suite.T(), err, os.ErrDeadlineExceeded)
 	// Downloads overlap, so either object may be the first to fail.
@@ -266,9 +272,10 @@ func (suite *S3FingerprintTestSuite) TestAHashErrorNamesTheKey() {
 	client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: map[string][]byte{"README.md": []byte(fakeReadmeBody)}}
 	// Deleting the file between download and hash is the one way to make the
 	// hash fail without touching permissions.
-	_, err := downloadAndHashS3Object(context.TODO(), client, suite.T().TempDir(), fakeS3TestBucketName, "README.md", func(file *os.File) error {
+	downloader := s3ObjectDownloader{client: client, bucket: fakeS3TestBucketName, logger: logger.NewStandardLogger()}
+	_, err := downloader.hashObject(context.TODO(), suite.T().TempDir(), "README.md", func(file *os.File) error {
 		return os.Remove(file.Name())
-	}, logger.NewStandardLogger())
+	})
 	require.Error(suite.T(), err)
 	require.ErrorIs(suite.T(), err, os.ErrNotExist)
 	require.Contains(suite.T(), err.Error(), "failed to hash object key [README.md]")
@@ -283,19 +290,17 @@ func (suite *S3FingerprintTestSuite) TestAListingWithoutModificationTimesDoesNot
 	objects := map[string][]byte{"README.md": []byte(fakeReadmeBody), "notes.txt": []byte(fakeNotesBody)}
 	later := fakeS3LastModified.Add(time.Hour)
 	full, err := getS3DataFromClient(&FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects,
-		LastModified: map[string]time.Time{"notes.txt": later}}, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+		LastModified: map[string]time.Time{"notes.txt": later}}, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 
 	partial, err := getS3DataFromClient(&FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects,
-		LastModified: map[string]time.Time{"notes.txt": later}, NoLastModified: map[string]bool{"README.md": true}},
-		fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+		LastModified: map[string]time.Time{"notes.txt": later}, NoLastModified: map[string]bool{"README.md": true}}, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), full[0].Digests, partial[0].Digests, "the object without a timestamp stays in the fingerprint")
 	require.Equal(suite.T(), later.Unix(), partial[0].LastModifiedTimestamp)
 
 	_, err = getS3DataFromClient(&FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects,
-		NoLastModified: map[string]bool{"README.md": true, "notes.txt": true}},
-		fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+		NoLastModified: map[string]bool{"README.md": true, "notes.txt": true}}, S3SnapshotOptions{Bucket: fakeS3TestBucketName, Limits: DefaultDownloadLimits}, logger.NewStandardLogger())
 	require.Error(suite.T(), err)
 	require.Contains(suite.T(), err.Error(), "modification time")
 }
@@ -303,27 +308,29 @@ func (suite *S3FingerprintTestSuite) TestAListingWithoutModificationTimesDoesNot
 // A listing entry with no key cannot be fingerprinted or reported, and dropping
 // it would lose an object silently, so it is an error.
 func (suite *S3FingerprintTestSuite) TestAListingEntryWithoutAKeyIsAnError() {
-	page := &s3.ListObjectsV2Output{Contents: []s3Types.Object{
-		{Key: aws.String("README.md"), LastModified: aws.Time(fakeS3LastModified)},
-		{LastModified: aws.Time(fakeS3LastModified)},
-	}}
-	_, err := listMatchingS3Objects(singlePageLister{page: page}, fakeS3TestBucketName, nil, nil, nil, nil)
-	require.Error(suite.T(), err)
-	require.Contains(suite.T(), err.Error(), "no key")
+	message := suite.listingError(
+		s3Types.Object{Key: aws.String("README.md"), LastModified: aws.Time(fakeS3LastModified)},
+		s3Types.Object{LastModified: aws.Time(fakeS3LastModified)},
+	)
+	require.Contains(suite.T(), message, "no key")
 }
 
 // A key listed twice is a listing fault, not two objects: it must not be
 // reported as a key colliding with itself, and the advice to exclude it would
 // drop the only copy.
 func (suite *S3FingerprintTestSuite) TestAListingThatRepeatsAKeyIsAnError() {
-	page := &s3.ListObjectsV2Output{Contents: []s3Types.Object{
-		{Key: aws.String("a"), LastModified: aws.Time(fakeS3LastModified)},
-		{Key: aws.String("a"), LastModified: aws.Time(fakeS3LastModified)},
-	}}
-	_, err := listMatchingS3Objects(singlePageLister{page: page}, fakeS3TestBucketName, nil, nil, nil, nil)
+	object := s3Types.Object{Key: aws.String("a"), LastModified: aws.Time(fakeS3LastModified)}
+	message := suite.listingError(object, object)
+	require.Contains(suite.T(), message, "object key [a] more than once")
+	require.NotContains(suite.T(), message, "--exclude-regex")
+}
+
+func (suite *S3FingerprintTestSuite) listingError(objects ...s3Types.Object) string {
+	suite.T().Helper()
+	page := &s3.ListObjectsV2Output{Contents: objects}
+	_, err := listMatchingS3Objects(singlePageLister{page: page}, fakeS3TestBucketName, s3CompiledFilter{})
 	require.Error(suite.T(), err)
-	require.Contains(suite.T(), err.Error(), "object key [a] more than once")
-	require.NotContains(suite.T(), err.Error(), "--exclude-regex")
+	return err.Error()
 }
 
 // singlePageLister answers every ListObjectsV2 call with one fixed page.
