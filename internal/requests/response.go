@@ -27,13 +27,16 @@ type APIError struct {
 	// body that was not JSON at all, so it is a rendering rather than a
 	// sentence anyone wrote. Only knowable where the body is decoded.
 	HasServerMessage bool
+	// sentToken belongs to the attempt that got this answer. A retry may have
+	// used a newer token than the request started with.
+	sentToken string
 }
 
 func (e *APIError) Error() string {
 	return e.Message
 }
 
-func (c *Client) readResponse(req *http.Request, resp *http.Response) (*HTTPResponse, error) {
+func (c *Client) readResponse(req *http.Request, resp *http.Response, token string) (*HTTPResponse, error) {
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			c.Logger.Warn("failed to close response body: %v", err)
@@ -48,7 +51,9 @@ func (c *Client) readResponse(req *http.Request, resp *http.Response) (*HTTPResp
 	if isSuccess(resp.StatusCode) {
 		return &HTTPResponse{Body: string(body), Resp: resp}, nil
 	}
-	return nil, c.responseError(req, resp, body)
+	apiErr := c.responseError(req, resp, body)
+	apiErr.sentToken = bearerSent(resp, token)
+	return nil, apiErr
 }
 
 func (c *Client) responseError(req *http.Request, resp *http.Response, body []byte) *APIError {

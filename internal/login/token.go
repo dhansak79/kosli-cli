@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -23,12 +24,78 @@ const refreshMargin = time.Minute
 // to. It returns ErrNotLoggedIn when no login is stored. Any request it makes
 // is made with client.
 func Token(ctx context.Context, host string, client *http.Client) (string, error) {
-	stored, err := Load(host)
+	current, err := currentLogin(ctx, host, client, needsRefreshNow)
 	if err != nil {
 		return "", err
 	}
-	if !stored.needsRefresh(time.Now()) {
-		return stored.AccessToken, nil
+	return current.AccessToken, nil
+}
+
+// Source gives access tokens for the login stored for a host. It keeps the
+// last login in memory, and reads the store again, refreshing the login as
+// Token does, only once that login's access token is about to expire, so that
+// a command sending many requests reads the store once in each token's
+// lifetime. So a command that is running when 'kosli logout' removes the login
+// goes on with the token it holds until that token is about to expire, as the
+// host still accepts it.
+type Source struct {
+	host    string
+	client  *http.Client
+	mu      sync.Mutex
+	current *Login
+}
+
+// NewSource is a Source for host's stored login. Any request it makes is made
+// with client.
+func NewSource(host string, client *http.Client) *Source {
+	return &Source{host: host, client: client}
+}
+
+// Token returns an access token for the host, as Token does.
+func (s *Source) Token(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == nil || s.current.needsRefresh(time.Now()) {
+		latest, err := currentLogin(ctx, s.host, s.client, needsRefreshNow)
+		if err != nil {
+			return "", err
+		}
+		s.current = latest
+	}
+	return s.current.AccessToken, nil
+}
+
+// Renew returns an access token in place of rejected, which Kosli refused
+// before it expired, and gives it from Token from then on. The login is
+// refreshed unless a login with another access token has been stored since
+// rejected was given: that one is used as it is.
+func (s *Source) Renew(ctx context.Context, rejected string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	latest, err := currentLogin(ctx, s.host, s.client, func(l *Login) bool {
+		return l.AccessToken == rejected || needsRefreshNow(l)
+	})
+	if err != nil {
+		if errors.Is(err, ErrLoginEnded) {
+			s.current = nil
+		}
+		return "", err
+	}
+	s.current = latest
+	return latest.AccessToken, nil
+}
+
+func needsRefreshNow(l *Login) bool { return l.needsRefresh(time.Now()) }
+
+// currentLogin is the login stored for host, refreshed first when stale says
+// its access token cannot be used.
+func currentLogin(ctx context.Context, host string, client *http.Client, stale func(*Login) bool) (*Login, error) {
+	stored, err := Load(host)
+	if err != nil {
+		return nil, err
+	}
+	if !stale(stored) {
+		return stored, nil
 	}
 
 	// A refresh token works once, so two commands that refresh at the same
@@ -38,10 +105,10 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 	if lockErr == nil {
 		defer unlock()
 		if stored, err = Load(host); err != nil {
-			return "", err
+			return nil, err
 		}
-		if !stored.needsRefresh(time.Now()) {
-			return stored.AccessToken, nil
+		if !stale(stored) {
+			return stored, nil
 		}
 	}
 
@@ -50,29 +117,28 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 		// Where no lock could be taken, or the store is shared by machines
 		// that cannot share one, another process may have refreshed first.
 		// What it stored is used, and is not written over.
-		return newerToken(host, stored, lockErr == nil)
+		return newerLogin(host, stored, lockErr == nil)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	// The refresh token just used no longer works, so the new one is kept
 	// before anything else happens.
 	if err := Save(host, refreshed); err != nil {
 		// Not wrapped: a store that has just read the login is not a missing
 		// one, and a caller that ignores a missing store must not ignore this.
-		return "", fmt.Errorf("the login was refreshed, but it could not be kept, so it has ended: %v", err)
+		return nil, fmt.Errorf("the login was refreshed, but it could not be kept, so it has ended: %v", err)
 	}
-	return refreshed.AccessToken, nil
+	return refreshed, nil
 }
 
-// newerToken returns the access token of a login stored for host since stale
-// was read, or ErrLoginEnded when there is none. When stale is still the one
-// stored and the host's lock is held, it is removed: it can never be
-// refreshed again.
-func newerToken(host string, stale *Login, locked bool) (string, error) {
+// newerLogin returns the login stored for host since stale was read, or
+// ErrLoginEnded when there is none. When stale is still the one stored and
+// the host's lock is held, it is removed: it can never be refreshed again.
+func newerLogin(host string, stale *Login, locked bool) (*Login, error) {
 	latest, err := Load(host)
 	if err != nil {
-		return "", ErrLoginEnded
+		return nil, ErrLoginEnded
 	}
 	if latest.RefreshToken == stale.RefreshToken {
 		// Without the lock, a login stored after the read above would be the
@@ -82,12 +148,12 @@ func newerToken(host string, stale *Login, locked bool) (string, error) {
 		if locked {
 			_ = Delete(host)
 		}
-		return "", ErrLoginEnded
+		return nil, ErrLoginEnded
 	}
 	if latest.needsRefresh(time.Now()) {
-		return "", ErrLoginEnded
+		return nil, ErrLoginEnded
 	}
-	return latest.AccessToken, nil
+	return latest, nil
 }
 
 // needsRefresh reports whether the access token has expired, or will have
@@ -108,7 +174,7 @@ func (f *Flow) Refresh(ctx context.Context, stored *Login) (*Login, error) {
 	if err != nil {
 		return nil, f.refreshError(ctx, err)
 	}
-	loginName := loginNameOf(token)
+	loginName, _ := token.Extra("login_name").(string)
 	if loginName == "" {
 		loginName = stored.LoginName
 	}
