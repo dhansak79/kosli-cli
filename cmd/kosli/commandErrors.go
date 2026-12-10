@@ -72,6 +72,7 @@ func commandExecutionError(cmd, executedCmd *cobra.Command, args []string, err e
 		}
 	}
 
+	err = storedLoginRejected(err)
 	// --dry-run tolerates Kosli errors, but a failed build must never exit 0.
 	if _, ok := buildExitCode(err); ok || !global.DryRun {
 		return enrichError(executedCmd, err)
