@@ -20,36 +20,46 @@ func countingSource(calls *int, tokens ...string) func(context.Context) (string,
 	}
 }
 
+func recordTokenSourceCalls(client *Client, tokens ...string) *int {
+	calls := new(int)
+	client.UseTokenSource("first-token", countingSource(calls, tokens...))
+	return calls
+}
+
+func requireAuthorizationHeaders(t *testing.T, seen []http.Header, expected ...string) {
+	t.Helper()
+	authorizations := make([]string, len(seen))
+	for i, headers := range seen {
+		authorizations[i] = headers.Get("Authorization")
+	}
+	require.Equal(t, expected, authorizations)
+}
+
 func TestARequestWithTheSourcedTokenCarriesWhatTheSourceGivesWhenItIsSent(t *testing.T) {
 	kosli, seen := recordingServer(t)
 	client := newTestClient(t)
-	calls := 0
-	client.UseTokenSource("first-token", countingSource(&calls, "first-token", "refreshed-token"))
+	recordTokenSourceCalls(client, "first-token", "refreshed-token")
 
 	for range 2 {
 		_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 		require.NoError(t, err)
 	}
 
-	require.Len(t, *seen, 2)
-	require.Equal(t, "Bearer first-token", (*seen)[0].Get("Authorization"))
-	require.Equal(t, "Bearer refreshed-token", (*seen)[1].Get("Authorization"))
+	requireAuthorizationHeaders(t, *seen, "Bearer first-token", "Bearer refreshed-token")
 }
 
 func TestARequestWithAnotherTokenIsSentWithItAndTheSourceIsNotAsked(t *testing.T) {
 	kosli, seen := recordingServer(t)
 	client := newTestClient(t)
-	calls := 0
-	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
+	calls := recordTokenSourceCalls(client, "refreshed-token")
 
 	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
 	require.NoError(t, err)
 	_, err = client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL})
 	require.NoError(t, err)
 
-	require.Equal(t, "Bearer given-token", (*seen)[0].Get("Authorization"))
-	require.Empty(t, (*seen)[1].Get("Authorization"))
-	require.Zero(t, calls)
+	requireAuthorizationHeaders(t, *seen, "Bearer given-token", "")
+	require.Zero(t, *calls)
 }
 
 func TestARequestWhoseSourceFailsIsNotSent(t *testing.T) {
@@ -66,12 +76,11 @@ func TestARequestWhoseSourceFailsIsNotSent(t *testing.T) {
 
 func TestADryRunDoesNotAskTheSource(t *testing.T) {
 	client := newTestClient(t)
-	calls := 0
-	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
+	calls := recordTokenSourceCalls(client, "refreshed-token")
 
 	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: "https://kosli.example", Token: "first-token", DryRun: true})
 	require.NoError(t, err)
-	require.Zero(t, calls)
+	require.Zero(t, *calls)
 }
 
 // failingOnceServer answers the first request with 503, so the client retries,
@@ -98,20 +107,39 @@ func newRetryingTestClient(t *testing.T) *Client {
 	return client
 }
 
-// A retry can wait longer than the token has left: a Retry-After is honoured
-// for up to a minute or more. So each attempt asks the source again.
-func TestARetryOfARequestWithTheSourcedTokenCarriesWhatTheSourceGivesThen(t *testing.T) {
-	kosli, seen := failingOnceServer(t)
-	client := newRetryingTestClient(t)
-	calls := 0
-	client.UseTokenSource("first-token", countingSource(&calls, "first-token", "refreshed-token"))
+// A retry can outlast a sourced token, so the next attempt checks the source.
+func TestARetryUsesTheAppropriateToken(t *testing.T) {
+	cases := []struct {
+		name           string
+		token          string
+		authorizations []string
+		sourceCalls    int
+	}{
+		{
+			name:           "refresh a sourced token",
+			token:          "first-token",
+			authorizations: []string{"Bearer first-token", "Bearer refreshed-token"},
+			sourceCalls:    2,
+		},
+		{
+			name:           "reuse an explicit token",
+			token:          "given-token",
+			authorizations: []string{"Bearer given-token", "Bearer given-token"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			kosli, seen := failingOnceServer(t)
+			client := newRetryingTestClient(t)
+			calls := recordTokenSourceCalls(client, "first-token", "refreshed-token")
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
-	require.NoError(t, err)
+			_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: tc.token})
 
-	require.Len(t, *seen, 2)
-	require.Equal(t, "Bearer first-token", (*seen)[0].Get("Authorization"))
-	require.Equal(t, "Bearer refreshed-token", (*seen)[1].Get("Authorization"))
+			require.NoError(t, err)
+			requireAuthorizationHeaders(t, *seen, tc.authorizations...)
+			require.Equal(t, tc.sourceCalls, *calls)
+		})
+	}
 }
 
 func TestARetryWhoseSourceFailsIsNotSent(t *testing.T) {
@@ -129,18 +157,4 @@ func TestARetryWhoseSourceFailsIsNotSent(t *testing.T) {
 	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 	require.ErrorContains(t, err, "your Kosli login has expired")
 	require.Len(t, *seen, 1)
-}
-
-func TestARetryOfARequestWithAnotherTokenDoesNotAskTheSource(t *testing.T) {
-	kosli, seen := failingOnceServer(t)
-	client := newRetryingTestClient(t)
-	calls := 0
-	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
-
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
-	require.NoError(t, err)
-
-	require.Len(t, *seen, 2)
-	require.Equal(t, "Bearer given-token", (*seen)[1].Get("Authorization"))
-	require.Zero(t, calls)
 }

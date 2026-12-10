@@ -396,15 +396,22 @@ func getEnvironments(g *GlobalOpts) error {
 	return err
 }
 
+func startEnvironmentCommand(t *testing.T, refresh logintest.Answer, apiToken string) (*GlobalOpts, *recordingKosli, *logintest.Server) {
+	t.Helper()
+	keyring.MockInit()
+	require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+	tokenEndpoint := logintest.Refreshing(refresh)
+	withTokenEndpoint(t, tokenEndpoint)
+	kosli := withRecordingKosli(t)
+	g := &GlobalOpts{Host: logintest.Host, Org: "acme", ApiToken: apiToken}
+	require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+	return g, kosli, tokenEndpoint
+}
+
 func TestARequestLongAfterTheCommandStartedCarriesARefreshedToken(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		keyring.MockInit()
-		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
-		withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
-		kosli := withRecordingKosli(t)
-		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+		g, kosli, _ := startEnvironmentCommand(t, logintest.Refreshed, "")
 
-		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
 		require.NoError(t, getEnvironments(g))
 		time.Sleep(time.Hour)
 		require.NoError(t, getEnvironments(g))
@@ -415,14 +422,8 @@ func TestARequestLongAfterTheCommandStartedCarriesARefreshedToken(t *testing.T) 
 
 func TestAnAPITokenIsSentAsGivenHoweverLongTheCommandRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		keyring.MockInit()
-		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
-		tokenEndpoint := logintest.Refreshing(logintest.Refreshed)
-		withTokenEndpoint(t, tokenEndpoint)
-		kosli := withRecordingKosli(t)
-		g := &GlobalOpts{Host: logintest.Host, Org: "acme", ApiToken: "given-token"}
+		g, kosli, tokenEndpoint := startEnvironmentCommand(t, logintest.Refreshed, "given-token")
 
-		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
 		require.NoError(t, getEnvironments(g))
 		time.Sleep(time.Hour)
 		require.NoError(t, getEnvironments(g))
@@ -434,13 +435,8 @@ func TestAnAPITokenIsSentAsGivenHoweverLongTheCommandRuns(t *testing.T) {
 
 func TestALoginThatEndsPartWayThroughACommandSaysTheLoginHasExpired(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		keyring.MockInit()
-		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
-		withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
-		kosli := withRecordingKosli(t)
-		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+		g, kosli, _ := startEnvironmentCommand(t, logintest.OAuthError("invalid_grant"), "")
 
-		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
 		require.NoError(t, getEnvironments(g))
 		time.Sleep(time.Hour)
 		err := getEnvironments(g)

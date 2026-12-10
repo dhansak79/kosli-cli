@@ -185,13 +185,17 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 	default:
 		answer = Answer{Status: http.StatusNotFound, ContentType: "text/plain", Body: "not found"}
 	}
-	if answer.Err != nil {
-		return nil, answer.Err
+	return answer.response(req)
+}
+
+func (a Answer) response(req *http.Request) (*http.Response, error) {
+	if a.Err != nil {
+		return nil, a.Err
 	}
 	recorder := httptest.NewRecorder()
-	recorder.Header().Set("Content-Type", answer.ContentType)
-	recorder.WriteHeader(answer.Status)
-	_, _ = recorder.WriteString(answer.Body)
+	recorder.Header().Set("Content-Type", a.ContentType)
+	recorder.WriteHeader(a.Status)
+	_, _ = recorder.WriteString(a.Body)
 	response := recorder.Result()
 	response.Request = req
 	return response, nil
