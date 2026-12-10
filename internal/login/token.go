@@ -76,6 +76,9 @@ func (s *Source) Renew(ctx context.Context, rejected string) (string, error) {
 		return l.AccessToken == rejected || needsRefreshNow(l)
 	})
 	if err != nil {
+		if errors.Is(err, ErrLoginEnded) {
+			s.current = nil
+		}
 		return "", err
 	}
 	s.current = latest

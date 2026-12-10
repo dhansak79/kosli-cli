@@ -316,10 +316,17 @@ func TestRenewUsesALoginStoredSinceTheRejectedTokenWasGiven(t *testing.T) {
 func TestARefusedRenewalHasEndedTheLoginAndRemovesIt(t *testing.T) {
 	storedLogin(t, time.Hour)
 	server := logintest.Refreshing(logintest.OAuthError("invalid_grant"))
+	source := NewSource(logintest.Host, server.Client())
+	first, err := source.Token(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, logintest.AccessToken, first)
 
-	_, err := NewSource(logintest.Host, server.Client()).Renew(context.Background(), logintest.AccessToken)
+	_, err = source.Renew(context.Background(), first)
 	require.ErrorIs(t, err, ErrLoginEnded)
 
 	_, err = Load(logintest.Host)
 	require.ErrorIs(t, err, ErrNotLoggedIn)
+	token, err := source.Token(context.Background())
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+	require.Empty(t, token)
 }

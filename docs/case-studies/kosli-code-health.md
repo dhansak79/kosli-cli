@@ -91,6 +91,8 @@ The file-by-file check caught two declines in test infrastructure. Reusing the s
 
 The change-set review also showed why I read the findings alongside the score. `internal/login/token.go` held at **9.68**. CodeScene cleared the Complex Method finding from `Token` and flagged the same cyclomatic complexity in the new `currentLogin` helper. The score held steady because the complex control flow moved with the responsibility.
 
+CodeRabbit found a separate bug in the incoming token source. When renewal ended a login, the stored copy was removed and its in-memory copy was still available. We extended the offline test to check the next lookup. It failed before the cache fix and passed after it. We checked the other review questions against the request guards, header construction, and the shared token source used by the CLI. [Upstream sync PR #73](https://github.com/dhansak79/kosli-cli/pull/73)
+
 ## The business case
 
 Joel Spolsky's warning about rewrites was about the cost of starting over. A team can spend years keeping the old product available while recreating behaviour and bug fixes that users already rely on. In his account of our *Street Fighter III* work, Adam Tornhill asked how much that choice changes when agents make large-scale refactoring feasible. The Kosli CLI gave me a way to explore that question on a codebase that is still taking changes from upstream. [Joel Spolsky on rewrites](https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/) · [Adam Tornhill on evolutionary refactoring](https://adamtornhill.substack.com/p/evolutionary-refactoring-let-agents)

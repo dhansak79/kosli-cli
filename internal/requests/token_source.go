@@ -15,7 +15,8 @@ func (c *Client) UseTokenSource(token string, source func(context.Context) (stri
 }
 
 // RenewSourcedToken retries a request once when its sourced token is rejected.
-// The renewal function receives the token that was rejected.
+// The renewal function receives the token that was rejected. On success it
+// updates the source so later attempts can pick up the replacement token.
 func (c *Client) RenewSourcedToken(renew func(ctx context.Context, rejected string) (string, error)) {
 	c.renewToken = renew
 }
