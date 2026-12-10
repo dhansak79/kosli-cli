@@ -93,6 +93,23 @@ The change-set review also showed why I read the findings alongside the score. `
 
 CodeRabbit found a separate bug in the incoming token source. When renewal ended a login, the stored copy was removed and its in-memory copy was still available. We extended the offline test to check the next lookup. It failed before the cache fix and passed after it. We checked the other review questions against the request guards, header construction, and the shared token source used by the CLI. [Upstream sync PR #73](https://github.com/dhansak79/kosli-cli/pull/73)
 
+### Edit footprint and parallel work
+
+The fork's request-client split had already merged when upstream opened the two token refresh PRs. I compared the production Go changes in `internal/requests` from the previous upstream tip `85b55e34` to `897b3057`, and from the fork baseline `384a756a` to the conflict-resolution merge `a5000fcf`. This captures the edits that integrated the two features before the later test cleanup and CodeRabbit fix. [Original request-client split](https://github.com/dhansak79/kosli-cli/pull/32) · [Upstream changes](https://github.com/kosli-dev/cli/compare/85b55e34...897b3057) · [Fork integration merge](https://github.com/dhansak79/kosli-cli/commit/a5000fcfed09065070365a0239f7477a180fe6d9)
+
+| Request-client measure | Upstream | Fork integration |
+| --- | ---: | ---: |
+| Production files changed or added | 1 | 3 |
+| Lines added or removed in `requests.go` | 96 | 23 |
+| Lines added or removed across production files in the package | 96 | 122 |
+| Physical lines in the largest touched production file after the change | 762 | 120 |
+
+On the fork, a reviewer can find token selection in its own file and look up the send and response paths separately. Following a request across those boundaries still requires reading several files, and the integration changed more lines across the package. Comparing implementation time would take the same feature brief, tests, and review criteria on both starting trees. I would record active editing time, the files inspected, and the review corrections for each implementation.
+
+Upstream PRs #1490 and #1491 were open together for **2 hours and 25 minutes** and changed five of the same files. They were stacked. The second branch already contained the first PR's commits, then merged `main` after the first PR landed as a squash commit. Replaying that recorded merge's parents (`9bf64a2b` and `ef4d6ea0`) with Git 2.49's `merge-tree` reported conflicts in all five shared paths. The fork's earlier sync PR #71 was also open during the login work, with shared paths including `storedLogin.go` and `device.go`. Git merged those files automatically in the subsequent fork sync. Its one conflict was `requests.go`, where the fork had split up the upstream file. [Upstream PR #1490](https://github.com/kosli-dev/cli/pull/1490) · [Upstream PR #1491](https://github.com/kosli-dev/cli/pull/1491) · [Upstream branch merge](https://github.com/kosli-dev/cli/commit/a23294e4d9597c88e1ccfe10b4dd0948a00037d2) · [Earlier fork sync #71](https://github.com/dhansak79/kosli-cli/pull/71)
+
+To isolate the effect of ancestry in the upstream replay, I created a temporary commit with the exact same tree as `ef4d6ea0` and included the original #1490 head `a9d63b78` as an extra parent. Merging it with the same #1491 parent produced **zero conflict paths**. The clean replay still differed from the recorded merge in `token.go` and `token_test.go`. The experiment shows how commit history alone can change the text conflicts Git reports, even when both input trees stay the same. A clean result still leaves behaviour to verify.
+
 ## The business case
 
 Joel Spolsky's warning about rewrites was about the cost of starting over. A team can spend years keeping the old product available while recreating behaviour and bug fixes that users already rely on. In his account of our *Street Fighter III* work, Adam Tornhill asked how much that choice changes when agents make large-scale refactoring feasible. The Kosli CLI gave me a way to explore that question on a codebase that is still taking changes from upstream. [Joel Spolsky on rewrites](https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/) · [Adam Tornhill on evolutionary refactoring](https://adamtornhill.substack.com/p/evolutionary-refactoring-let-agents)
