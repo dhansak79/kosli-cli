@@ -68,6 +68,21 @@ The first startup refactor made the importance of the human review clear. The ma
 
 The Kubernetes test split shows how the checks complement each other. CodeScene scored the original file **6.27** and flagged low cohesion and complex test methods. We split the suite by responsibility, and all nine resulting files scored **10.0**. The same 33 cases passed in the short suite before and after the split, with statement coverage holding at 52.8%. CodeRabbit then spotted a missing assertion in the existing empty-namespace case. A separate PR added the assertion and exercised the collection path with a local HTTP fixture, bringing short-suite coverage to 92.2%. [Kubernetes test split #47](https://github.com/dhansak79/kosli-cli/pull/47) · [Coverage follow-up #49](https://github.com/dhansak79/kosli-cli/pull/49)
 
+### Complex conditionals in the upstream sync
+
+CodeScene calls a branch expression with several logical operators a **Complex Conditional**. When one expression combines several decisions, the reader has to work out how they interact and which checks can be skipped through short-circuiting. That matters the next time someone adds an exception or changes one rule. In the 465-PR study discussed below, Complex Conditional was associated with higher token use when agents applied review fixes across all three models tested, even after accounting for diff size. [CodeScene's guide to Code Health smells](https://community.codescene.com/en/help/articles/9204152-how-is-code-health-calculated) · [Study results on smells and fix cost](https://arxiv.org/html/2610.21914v1#S4.SS4)
+
+The upstream login sync after the measured checkpoint introduced two examples. In `storedLoginRejected`, one `if` checked which credential was used, what kind of error came back, and what status it carried. We separated those decisions so the code shows which errors pass through and when the CLI reports an expired login. In `printableName`, we listed the reasons to reject a name as separate cases in one `switch`. In both cases the checks kept their original order and outcome. [Initial CodeScene findings](https://codescene.io/projects/88875/delta/results/8828179) · [Sync PR #71](https://github.com/dhansak79/kosli-cli/pull/71)
+
+| File | Fork before sync (`1a4dcaf4`) | Incoming upstream (`85b55e34`) | Fork after sync (`a67be6a6`) |
+| --- | ---: | ---: | ---: |
+| `cmd/kosli/storedLogin.go` | 10.0 | 9.68 | 10.0 |
+| `internal/login/device.go` | 9.09 | 8.81 | 9.09 |
+
+The race-enabled login and CLI tests passed, CodeScene passed the updated change set, and CodeRabbit reported zero findings on the two cleanup edits. [CodeScene recheck](https://codescene.io/projects/88875/delta/results/8828245) · [PR verification](https://github.com/dhansak79/kosli-cli/pull/71)
+
+Complex Conditional is one of the smells I see most often in agent edits. My hypothesis is that an agent asked to handle one more case can make a small, apparently safe patch by appending `&&` or `||` to the branch it has already found. Across several changes, that branch can accumulate checks that answer different questions. The upstream example illustrates the pattern. My observation about agents comes from working with them across changes, and establishing how often they introduce this smell would take a separate measurement.
+
 ## The business case
 
 Joel Spolsky's warning about rewrites was about the cost of starting over. A team can spend years keeping the old product available while recreating behaviour and bug fixes that users already rely on. In his account of our *Street Fighter III* work, Adam Tornhill asked how much that choice changes when agents make large-scale refactoring feasible. The Kosli CLI gave me a way to explore that question on a codebase that is still taking changes from upstream. [Joel Spolsky on rewrites](https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/) · [Adam Tornhill on evolutionary refactoring](https://adamtornhill.substack.com/p/evolutionary-refactoring-let-agents)
