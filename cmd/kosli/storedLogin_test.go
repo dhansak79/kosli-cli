@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login"
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/kosli-dev/cli/internal/requests"
 	shellwords "github.com/mattn/go-shellwords"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
@@ -234,6 +236,27 @@ func TestACommandWhoseRefreshIsRefusedForAnotherReasonSaysTheLoginIsKept(t *test
 	require.Equal(t, expired, stored, "the login is kept")
 }
 
+// newKosliAccepting is a kosliStandIn that answers 401 to any bearer token but
+// accepted, and an empty list to that one.
+func newKosliAccepting(t *testing.T, accepted string) *kosliStandIn {
+	t.Helper()
+	s := &kosliStandIn{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.authorized = append(s.authorized, r.Header.Get("Authorization"))
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer "+accepted {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"Invalid token"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
 // runListEnvironments runs kosli list environments against host as main does,
 // so that the error is the one a person would see.
 func runListEnvironments(t *testing.T, host, extra string) error {
@@ -246,18 +269,63 @@ func runListEnvironments(t *testing.T, host, extra string) error {
 	return err
 }
 
-func TestACommandWhoseStoredLoginIsRejectedSaysTheLoginHasExpired(t *testing.T) {
+func TestACommandWhoseStoredLoginIsRejectedRenewsItAndSendsTheRequestAgain(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAccepting(t, logintest.NewAccessToken)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "rejected-access-token")))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
+
+	err := runListEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bearer rejected-access-token", "Bearer " + logintest.NewAccessToken}, server.Authorizations())
+
+	stored, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, logintest.NewAccessToken, stored.AccessToken)
+}
+
+func TestACommandWhoseRenewedLoginIsAlsoRejectedSaysTheLoginHasExpired(t *testing.T) {
 	keyring.MockInit()
 	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
 	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "rejected-access-token")))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
 
 	err := runListEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
 	require.NotContains(t, err.Error(), "Invalid token")
-	require.Equal(t, []string{"Bearer rejected-access-token"}, server.Authorizations())
+	require.Len(t, server.Authorizations(), 2, "the request is sent again once only")
 
 	_, err = login.Load(server.URL)
 	require.NoError(t, err, "only a refused refresh shows the login has ended; `kosli login` replaces it")
+}
+
+func TestACommandWhoseRejectedLoginCannotBeRenewedSaysTheLoginHasExpiredAndRemovesIt(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "rejected-access-token")))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
+
+	err := runListEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.Len(t, server.Authorizations(), 1)
+
+	_, err = login.Load(server.URL)
+	require.ErrorIs(t, err, login.ErrNotLoggedIn)
+}
+
+func TestACommandWhoseRenewalReachesNoServerSaysTheLoginIsKept(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	stored := storedLoginFor(server.URL, "rejected-access-token")
+	require.NoError(t, login.Save(server.URL, stored))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Unreachable("connection refused")))
+
+	err := runListEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: could not reach "+server.URL)
+
+	kept, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, stored, kept)
 }
 
 func TestARejectedAPITokenKeepsTheServersMessage(t *testing.T) {
@@ -283,4 +351,116 @@ func TestAStoredLoginRefusedByTheOrgPassesOnTheServersMessage(t *testing.T) {
 	err := runListEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "acme does not accept personal credentials")
 	require.NotContains(t, err.Error(), "expired")
+}
+
+// recordingKosli answers every request with an empty list, from memory, and
+// records the Authorization header of each. Unlike a kosliStandIn it opens no
+// socket, so it can be used inside a synctest bubble.
+type recordingKosli struct {
+	mu         sync.Mutex
+	authorized []string
+}
+
+func (r *recordingKosli) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.authorized = append(r.authorized, req.Header.Get("Authorization"))
+	r.mu.Unlock()
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json")
+	_, _ = recorder.WriteString(`[]`)
+	return recorder.Result(), nil
+}
+
+func (r *recordingKosli) Authorizations() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string{}, r.authorized...)
+}
+
+// withRecordingKosli has kosliClient send to a recordingKosli for the rest
+// of the test.
+func withRecordingKosli(t *testing.T) *recordingKosli {
+	t.Helper()
+	keepKosliClient(t)
+	kosli := &recordingKosli{}
+	kosliClient = &requests.Client{HttpClient: &http.Client{Transport: kosli}, Logger: logger}
+	return kosli
+}
+
+func getEnvironments(g *GlobalOpts) error {
+	_, err := kosliClient.Do(&requests.RequestParams{
+		Method: http.MethodGet,
+		URL:    g.Host + "/api/v2/environments/" + g.Org,
+		Token:  g.ApiToken,
+	})
+	return err
+}
+
+func TestARequestLongAfterTheCommandStartedCarriesARefreshedToken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		require.NoError(t, getEnvironments(g))
+
+		require.Equal(t, []string{"Bearer " + logintest.AccessToken, "Bearer " + logintest.NewAccessToken}, kosli.Authorizations())
+	})
+}
+
+func TestAnAPITokenIsSentAsGivenHoweverLongTheCommandRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		tokenEndpoint := logintest.Refreshing(logintest.Refreshed)
+		withTokenEndpoint(t, tokenEndpoint)
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme", ApiToken: "given-token"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		require.NoError(t, getEnvironments(g))
+
+		require.Equal(t, []string{"Bearer given-token", "Bearer given-token"}, kosli.Authorizations())
+		require.Zero(t, tokenEndpoint.Requests())
+	})
+}
+
+func TestALoginThatEndsPartWayThroughACommandSaysTheLoginHasExpired(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		err := getEnvironments(g)
+
+		require.EqualError(t, err, "your Kosli login has expired. Run `kosli login --host "+logintest.Host+"`")
+		require.Len(t, kosli.Authorizations(), 1)
+	})
+}
+
+func TestAnEnvironmentAutoCreatedWithARejectedTokenKeepsTheAPIError(t *testing.T) {
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	original, originalClient := global, kosliClient
+	global = &GlobalOpts{Host: server.URL, Org: "acme", ApiToken: "rejected-token"}
+	t.Cleanup(func() { global, kosliClient = original, originalClient })
+	var err error
+	kosliClient, err = requests.NewKosliClient("", 1, false, logger)
+	require.NoError(t, err)
+
+	err = createEnvironmentForSnapshot("prod", "K8S")
+	var apiErr *requests.APIError
+	require.ErrorAs(t, err, &apiErr, "so that a rejected stored login is recognised as one")
+	require.Equal(t, http.StatusUnauthorized, apiErr.StatusCode)
 }
