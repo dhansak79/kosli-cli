@@ -81,7 +81,7 @@ The upstream login sync after the measured checkpoint introduced two examples. I
 
 The race-enabled login and CLI tests passed, CodeScene passed the updated change set, and CodeRabbit reported zero findings on the two cleanup edits. [CodeScene recheck](https://codescene.io/projects/88875/delta/results/8828245) · [PR verification](https://github.com/dhansak79/kosli-cli/pull/71)
 
-Complex Conditional is one of the smells I see most often in agent edits. My hypothesis is that an agent asked to handle one more case can make a small, apparently safe patch by appending `&&` or `||` to the branch it has already found. Across several changes, that branch can accumulate checks that answer different questions. The upstream example illustrates the pattern. My observation about agents comes from working with them across changes, and establishing how often they introduce this smell would take a separate measurement.
+Complex Conditional is one of the smells I see most often in agent edits. My hypothesis is that an agent asked to handle one more case can make a small, apparently safe patch by appending `&&` or `||` to the branch it has already found. If repeated, that approach could produce a branch that answers several different questions. In the upstream sync, the conditions arrived already combined. Testing my hypothesis would require tracking how conditions evolve across successive agent edits.
 
 ## The business case
 
