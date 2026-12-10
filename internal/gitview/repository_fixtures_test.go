@@ -3,10 +3,12 @@ package gitview
 import (
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/go-git/go-billy/v5/osfs"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/cache"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
@@ -52,6 +54,12 @@ func addFixtureCommit(worktree *git.Worktree, number int) error {
 	if _, err := worktree.Add(path); err != nil {
 		return err
 	}
-	_, err = worktree.Commit(fmt.Sprintf("Added file %d", number), &git.CommitOptions{})
+	// Fixture commits need the same identity even on machines without Git config.
+	author := &object.Signature{
+		Name:  "Git View Fixture",
+		Email: "gitview-fixture@example.invalid",
+		When:  time.Date(2024, time.January, 1, 0, 0, number, 0, time.UTC),
+	}
+	_, err = worktree.Commit(fmt.Sprintf("Added file %d", number), &git.CommitOptions{Author: author})
 	return err
 }

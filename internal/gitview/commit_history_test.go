@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/kosli-dev/cli/internal/testHelpers"
 	"github.com/stretchr/testify/require"
 )
 
@@ -156,6 +155,7 @@ func (suite *GitViewTestSuite) TestGetCommitInfoFromCommitSHA() {
 	commitInfo, err := gv.GetCommitInfoFromCommitSHA("HEAD", false, []string{})
 	require.NoError(suite.T(), err)
 	require.Equal(suite.T(), "Added file 1", commitInfo.Message)
+	require.Equal(suite.T(), "Git View Fixture <gitview-fixture@example.invalid>", commitInfo.Author)
 	require.Equal(suite.T(), "master", commitInfo.Branch)
 	require.Empty(suite.T(), commitInfo.Parents)
 	require.Empty(suite.T(), commitInfo.URL)
@@ -168,16 +168,16 @@ func (suite *GitViewTestSuite) TestGetCommitInfoFromCommitSHA() {
 }
 
 func (suite *GitViewTestSuite) TestResolveRevision() {
-	_, workTree, fs, err := testHelpers.InitializeGitRepo(suite.tmpDir)
+	repoPath := filepath.Join(suite.tmpDir, "revisions")
+	repo, _, err := initializeRepoAndCommit(repoPath, 4)
 	require.NoError(suite.T(), err)
-
-	FirstCommitSha, err := testHelpers.CommitToRepo(workTree, fs, "Test commit message 1")
+	head, err := repo.Head()
 	require.NoError(suite.T(), err)
-
-	SecondCommitSha, err := testHelpers.CommitToRepo(workTree, fs, "Test commit message 2")
+	third, err := repo.CommitObject(head.Hash())
 	require.NoError(suite.T(), err)
-
-	ThirdCommitSha, err := testHelpers.CommitToRepo(workTree, fs, "Test commit message 3")
+	second, err := third.Parent(0)
+	require.NoError(suite.T(), err)
+	first, err := second.Parent(0)
 	require.NoError(suite.T(), err)
 
 	for _, t := range []struct {
@@ -189,25 +189,25 @@ func (suite *GitViewTestSuite) TestResolveRevision() {
 		{
 			name:           "HEAD reference resolved",
 			commitSHAOrRef: "HEAD",
-			want:           ThirdCommitSha,
+			want:           third.Hash.String(),
 			wantError:      false,
 		},
 		{
 			name:           "~1 reference resolved",
 			commitSHAOrRef: "HEAD~1",
-			want:           SecondCommitSha,
+			want:           second.Hash.String(),
 			wantError:      false,
 		},
 		{
 			name:           "^^ reference resolved",
 			commitSHAOrRef: "HEAD^^",
-			want:           FirstCommitSha,
+			want:           first.Hash.String(),
 			wantError:      false,
 		},
 		{
 			name:           "Short sha reference resolved",
-			commitSHAOrRef: ThirdCommitSha[0:7],
-			want:           ThirdCommitSha,
+			commitSHAOrRef: third.Hash.String()[:7],
+			want:           third.Hash.String(),
 			wantError:      false,
 		},
 		{
@@ -218,7 +218,7 @@ func (suite *GitViewTestSuite) TestResolveRevision() {
 	} {
 		suite.Run(t.name, func() {
 
-			gitView, err := New(suite.tmpDir)
+			gitView, err := New(repoPath)
 			require.NoError(suite.T(), err)
 
 			actual, err := gitView.ResolveRevision(t.commitSHAOrRef)
