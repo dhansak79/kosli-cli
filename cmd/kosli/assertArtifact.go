@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -78,58 +76,6 @@ type assertArtifactOptions struct {
 	output             string
 }
 
-type assertArtifactResult struct {
-	Scope             string             `json:"scope"`
-	Compliant         bool               `json:"compliant"`
-	Environment       string             `json:"environment"`
-	HTMLURL           string             `json:"html_url"`
-	PolicyEvaluations []policyEvaluation `json:"policy_evaluations"`
-	Flows             []assertedFlow     `json:"flows"`
-}
-
-type policyEvaluation struct {
-	PolicyName      string           `json:"policy_name"`
-	Status          string           `json:"status"`
-	RuleEvaluations []ruleEvaluation `json:"rule_evaluations"`
-}
-
-type ruleEvaluation struct {
-	Ignored     bool             `json:"ignored"`
-	Satisfied   bool             `json:"satisfied"`
-	Rule        evaluatedRule    `json:"rule"`
-	Resolutions []ruleResolution `json:"resolutions"`
-}
-
-type evaluatedRule struct {
-	Definition struct {
-		Name string `json:"name"`
-		Type string `json:"type"`
-	} `json:"definition"`
-}
-
-type ruleResolution struct {
-	Type    string `json:"type"`
-	Context struct {
-		ForControl string `json:"for_control"`
-	} `json:"context"`
-}
-
-type assertedFlow struct {
-	Flow             string `json:"flow"`
-	Trail            string `json:"trail"`
-	ComplianceStatus struct {
-		AttestationsStatuses []attestationStatus `json:"attestations_statuses"`
-	} `json:"compliance_status"`
-}
-
-type attestationStatus struct {
-	AttestationName string `json:"attestation_name"`
-	AttestationType string `json:"attestation_type"`
-	Status          string `json:"status"`
-	IsCompliant     bool   `json:"is_compliant"`
-	Unexpected      bool   `json:"unexpected"`
-}
-
 func newAssertArtifactCmd(out io.Writer) *cobra.Command {
 	o := &assertArtifactOptions{}
 	o.fingerprintOptions = new(fingerprintOptions)
@@ -180,29 +126,9 @@ func (o *assertArtifactOptions) run(out io.Writer, args []string) error {
 		}
 	}
 
-	baseURL, err := url.JoinPath(global.Host, "api/v2/asserts", global.Org, "fingerprint", o.fingerprint)
+	fullURL, err := o.assertionURL()
 	if err != nil {
 		return err
-	}
-	params := url.Values{}
-
-	if o.flowName != "" {
-		params.Add("flow_name", o.flowName)
-	}
-
-	if o.envName != "" {
-		params.Add("environment_name", o.envName)
-	}
-
-	if len(o.policyNames) > 0 {
-		for _, policy := range o.policyNames {
-			params.Add("policy_name", policy)
-		}
-	}
-
-	fullURL := baseURL
-	if len(params) > 0 {
-		fullURL += "?" + params.Encode()
 	}
 
 	reqParams := &requests.RequestParams{
@@ -227,95 +153,27 @@ func (o *assertArtifactOptions) run(out io.Writer, args []string) error {
 	return assertCompliant(response.Body)
 }
 
-// assertCompliant decodes only the compliant field, so the exit code CI gates
-// on does not depend on the shape of anything the table printer reads.
-func assertCompliant(raw string) error {
-	var result struct {
-		Compliant bool `json:"compliant"`
+func (o *assertArtifactOptions) assertionURL() (string, error) {
+	baseURL, err := url.JoinPath(global.Host, "api/v2/asserts", global.Org, "fingerprint", o.fingerprint)
+	if err != nil {
+		return "", err
 	}
-	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		return err
-	}
-	if !result.Compliant {
-		return fmt.Errorf("Artifact is not compliant")
-	}
-	return nil
-}
+	params := url.Values{}
 
-func printAssertAsTable(raw string, out io.Writer, page int) error {
-	var result assertArtifactResult
-	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		return err
+	if o.flowName != "" {
+		params.Add("flow_name", o.flowName)
 	}
 
-	if result.Compliant {
-		logger.Info("COMPLIANT")
-	} else {
-		logger.Info("Error: NON-COMPLIANT")
+	if o.envName != "" {
+		params.Add("environment_name", o.envName)
 	}
 
-	if result.Scope == "environment" || result.Scope == "policy" {
-		if result.Scope == "environment" {
-			logger.Info("Environment: %v", result.Environment)
-		}
-		logger.Info("%-32v %-30v", "Policy-name", "status")
-		for _, pe := range result.PolicyEvaluations {
-			logger.Info("  %-32v %-30v", pe.PolicyName, pe.Status)
-			if pe.Status == "COMPLIANT" {
-				continue
-			}
-			for _, failure := range policyFailures(pe) {
-				logger.Info("    %v", failure)
-			}
-		}
-		logger.Info("")
+	for _, policy := range o.policyNames {
+		params.Add("policy_name", policy)
 	}
 
-	for _, flow := range result.Flows {
-		logger.Info("Flow: %v\n  Trail: %v", flow.Flow, flow.Trail)
-		logger.Info("  %-32v %-30v %-15v %-10v", "Attestation-name", "type", "status", "compliant")
-		for _, att := range flow.ComplianceStatus.AttestationsStatuses {
-			unexpectedStr := ""
-			if att.Unexpected {
-				unexpectedStr = "unexpected"
-			}
-			logger.Info("    %-32v %-30v %-15v %-10v %-10v", att.AttestationName, att.AttestationType, att.Status, att.IsCompliant, unexpectedStr)
-		}
-		logger.Info("  See more details at %s", result.HTMLURL)
+	if len(params) > 0 {
+		return baseURL + "?" + params.Encode(), nil
 	}
-
-	return nil
-}
-
-func policyFailures(pe policyEvaluation) []string {
-	var failures []string
-	for _, re := range pe.RuleEvaluations {
-		if re.Ignored || re.Satisfied {
-			continue
-		}
-		name := re.Rule.Definition.Name
-		attType := re.Rule.Definition.Type
-		for _, res := range re.Resolutions {
-			forControl := res.Context.ForControl
-			switch res.Type {
-			case "legacy_flow":
-				failures = append(failures, "artifact comes from a legacy flow and does not have the new attestations")
-			case "missing_attestation":
-				if forControl != "" {
-					failures = append(failures, fmt.Sprintf("artifact is missing required %v for control '%v'", attType, forControl))
-				} else {
-					failures = append(failures, fmt.Sprintf("artifact is missing required '%v' (type: %v) attestation in trail", name, attType))
-				}
-			case "non_compliant_attestation":
-				if forControl != "" {
-					failures = append(failures, fmt.Sprintf("decision for control '%v' is non-compliant in trail", forControl))
-				} else {
-					failures = append(failures, fmt.Sprintf("attestation '%v' is non-compliant in trail", name))
-				}
-			case "non_compliant_in_trail":
-				failures = append(failures, "artifact is not compliant in trail")
-			}
-		}
-	}
-	return failures
+	return baseURL, nil
 }
