@@ -22,7 +22,34 @@ I compared fork commit `042022c9`, after PR #68, with its exact upstream merge b
 
 File splits change the denominator. Among the **503 paths that have a score in both trees**, 38 improved, 465 held their score, and zero declined. The count below 9.0 in that same-path group fell from 75 to 49. Thirty-six of the matched paths reached 10.0. These are local file counts. The hosted project badges report CodeScene's separate average and hotspot measures. [Fork badges and their scope](https://github.com/dhansak79/kosli-cli/pull/9) · [CodeScene hotspot guide](https://codescene.io/docs/guides/technical/hotspots.html)
 
-To reproduce the inventory, enumerate the tracked `.go` and `.py` paths at each pinned revision, run `cs review --output-format json "<revision>:./<path>"` under the same rules, and count the numeric scores. I reused scores from the earlier scan only for identical paths and Git blobs. Five upstream files and six fork files in this scope had no numeric score. We also set up a hosted CodeScene baseline project on a pinned upstream branch for side-by-side inspection. [CodeScene CLI documentation](https://codescene.io/docs/cli/index.html) · [Hosted baseline project](https://codescene.io/projects/88941)
+To reproduce the inventory, enumerate the tracked `.go` and `.py` paths at each pinned revision, run `cs review --output-format json "<revision>:./<path>"` under the same rules, and count the numeric scores. I reused scores from the earlier scan only for identical paths and Git blobs. Five upstream files and six fork files in this scope had no numeric score. [CodeScene CLI documentation](https://codescene.io/docs/cli/index.html)
+
+### Hosted CodeScene comparison
+
+I set up a hosted baseline project on a pinned upstream branch to compare with the fork. In the 10 December 2026 snapshots, **Hotspot Code Health rose from 6.8 to 10.0** and **System Code Health rose from 8.75 to 9.52**. The dashboard identified seven priority files to refactor on the baseline and zero on the fork. [Hosted upstream baseline](https://codescene.io/projects/88941) · [Hosted fork project](https://codescene.io/projects/88875)
+
+**Hotspot Code Health measures maintainability where contributors make most of their changes.** CodeScene uses activity in Git to identify frequently changed files and averages their Code Health scores, weighting by lines of code. Hard-to-follow code in a hotspot costs time whenever someone has to trace its branches, understand its fixtures, or check its assumptions. The original Kubernetes test file, for example, scored 6.27 and had 12 non-merge revisions in the previous year. After the split, a contributor working on namespace filtering or pod collection can go straight to the tests for that behaviour. [CodeScene hotspot guide](https://codescene.io/docs/guides/technical/hotspots.html#what-is-a-hotspot) · [Code Health metric definitions](https://codescene.io/docs/guides/technical/code-health.html#the-code-health-profile-and-main-kpis) · [Kubernetes test refactor](https://github.com/dhansak79/kosli-cli/pull/47)
+
+The reported **10.0** captures the health of the fork's hotspots at that checkpoint. As development moves to other files, the hotspot list can change, which makes this a useful measure to keep tracking alongside new upstream work. The file-by-file inventory covers the broader goal and still has 191 fork files below 10.0.
+
+| Hosted CodeScene measure | Upstream baseline | Refactored fork |
+| --- | ---: | ---: |
+| Analysis time on 10 December 2026 (GMT) | 03:40 | 04:32 |
+| Hotspot Code Health | 6.8 | 10.0 |
+| Average Code Health on the dashboard | 8.7 | 9.5 |
+| Code Health in the System map | 8.75 | 9.52 |
+| Priority files to refactor | 7 | 0 |
+| Files shown in the System map | 516 | 706 |
+| Lines of code reported by CodeScene | 89,507 | 92,800 |
+
+The hosted dashboards show Go, Python, and JavaScript. Their decline alerts reflect historical trends within each project, including **59 alerts on the upstream baseline and 39 on the fork**. The local result of zero declines applies to the 503 Go and Python paths scored at both pinned revisions. [CodeScene on decline alerts](https://codescene.io/docs/guides/technical/code-health.html#alerts-codescene-auto-detects-files-that-decline-in-code-health)
+
+Select a screenshot to see it at full size.
+
+| CodeScene view | Upstream baseline | Refactored fork |
+| --- | --- | --- |
+| Project dashboard | [![Upstream dashboard showing Hotspot Code Health 6.8 and seven priority files](kosli-code-health-assets/2026-12-10-upstream-dashboard.png)](kosli-code-health-assets/2026-12-10-upstream-dashboard.png) | [![Fork dashboard showing Hotspot Code Health 10.0 and zero priority files](kosli-code-health-assets/2026-12-10-fork-dashboard.png)](kosli-code-health-assets/2026-12-10-fork-dashboard.png) |
+| System map | [![Upstream System map showing Code Health 8.75 across 516 displayed files](kosli-code-health-assets/2026-12-10-upstream-system-map.png)](kosli-code-health-assets/2026-12-10-upstream-system-map.png) | [![Fork System map showing Code Health 9.52 across 706 displayed files](kosli-code-health-assets/2026-12-10-fork-system-map.png)](kosli-code-health-assets/2026-12-10-fork-system-map.png) |
 
 ## How the work ran
 
