@@ -311,7 +311,10 @@ const maxLoginNameLength = 256
 // rune a terminal does not simply show, a control sequence above all, is
 // dropped, as is one that is not UTF-8, blank, or too long to be a login name.
 func printableName(name string) string {
-	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxLoginNameLength || strings.TrimSpace(name) == "" {
+	switch {
+	case !utf8.ValidString(name),
+		utf8.RuneCountInString(name) > maxLoginNameLength,
+		strings.TrimSpace(name) == "":
 		return ""
 	}
 	for _, char := range name {

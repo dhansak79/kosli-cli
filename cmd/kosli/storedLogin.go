@@ -59,8 +59,15 @@ func useStoredLogin(global *GlobalOpts) error {
 // the stored login's access token, and err otherwise. A 403 is left alone: the
 // login was accepted, and logging in again would not change the answer.
 func storedLoginRejected(err error) error {
+	if !global.usingStoredLogin {
+		return err
+	}
+
 	var apiErr *requests.APIError
-	if global.usingStoredLogin && errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized {
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	if apiErr.StatusCode == http.StatusUnauthorized {
 		return loginExpiredError(global.Host)
 	}
 	return err
