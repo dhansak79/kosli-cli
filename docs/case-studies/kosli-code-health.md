@@ -215,6 +215,20 @@ CodeRabbit's review of the incoming diff identified two reliability bugs. Focuse
 
 A separate CodeRabbit review of the refactor diff reported zero findings. The two reviews covered different diffs. The confirmed bugs give us two cases for a matched replay. [Fork review record](https://github.com/dhansak79/kosli-cli/pull/80)
 
+#### Dependency updates and Windows installer sync
+
+The fork merged three upstream commits in one batch. The fork base was `0b6c5930`, and the initial fork merge was `0e3cec48`. Git merged all three changed files without conflicts. The upstream PRs had maintainer approval and passed lint, integration tests, and both Snyk scans before merge. [Fork merge](https://github.com/dhansak79/kosli-cli/commit/0e3cec48b8255edb6a1efe9552b0cef04c0b877f)
+
+| Upstream change | PR base | PR head | Merge commit | Upstream review and checks |
+| --- | --- | --- | --- | --- |
+| Go dependency group | `ae7a3cf8` | `6ca51a96` | `b99a823e` | Claude's dependency review assessed the updates. The general review was skipped. Docker attestation and Inspector scans completed after merge. [Upstream PR #1502](https://github.com/kosli-dev/cli/pull/1502) · [Dependency review](https://github.com/kosli-dev/cli/pull/1502#issuecomment-7626032678) |
+| `golang.org/x/net` update | `b99a823e` | `54ed6982` | `d5ea6815` | Claude's general review reported zero findings. Docker attestation and Inspector scans completed before merge. [Upstream PR #1503](https://github.com/kosli-dev/cli/pull/1503) · [Review](https://github.com/kosli-dev/cli/pull/1503#issuecomment-7626277514) |
+| Windows ZIP extraction fallback | `b99a823e` | `6458797c` | `cd0036cb` | Claude's general review reported zero findings. The Ubuntu, macOS, and Windows installer jobs, Docker attestation, and Inspector scans passed before merge. [Upstream PR #1504](https://github.com/kosli-dev/cli/pull/1504) · [Review](https://github.com/kosli-dev/cli/pull/1504#issuecomment-7626817027) |
+
+The fork verified the Go modules and ran the login, request, Kubernetes, and Sonar tests with the race detector. On macOS, I ran the installer against local ZIP fixtures with a simulated Git Bash environment. The checks covered selection of `unzip`, fallback to `tar.exe`, missing extractors, and a corrupt archive. The upstream Windows job provides native runner coverage. CodeScene reported zero eligible files in the incoming diff, which changed `go.mod`, `go.sum`, and `install-cli.sh`.
+
+CodeRabbit CLI reviewed the combined incoming diff and reported zero findings. The upstream PR heads and bases above preserve the three individual changes for the replay.
+
 #### Rewind and replay after the observation period
 
 After a few weeks, I'll close the tracking period and replay every upstream change we logged. During tracking, I'll save the original base and head revisions, the PR diff, upstream CI and review results, and the fork revision before any fixes. I'll retain confirmed findings and their regression tests for evaluation after the replay. The sample will include changes with and without findings.
