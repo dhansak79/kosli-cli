@@ -191,6 +191,30 @@ I plan to log every upstream change we merge, including changes with zero findin
 
 In normal use, the fork reviews changes again after the upstream review. The comparison measures what that additional review finds.
 
+#### Browser-login sync on 11 December 2026
+
+Kosli PR #1501 made browser login the default and kept device-code login as an option. Claude's review identified two issues before merge. The author fixed how the callback handles a mismatched OAuth state and added a same-origin check for the authorisation page. The Claude follow-up, maintainer approval, lint, integration tests, both Snyk scans, Docker builds, attestation, and Inspector scans completed before merge. [Upstream PR #1501](https://github.com/kosli-dev/cli/pull/1501) · [Claude follow-up](https://github.com/kosli-dev/cli/pull/1501#issuecomment-7617046217) · [Upstream CI run](https://github.com/kosli-dev/cli/actions/runs/48763651086)
+
+The upstream PR base was `550de494`, its final head was `40411245`, and the upstream merge was `ae7a3cf8`. On the fork, the base was `b8066273`, the merge before refactoring was `a404816c`, and the refactored head was `cf8951b3`. Git merged the three overlapping paths automatically. The PR records the full commit IDs for the replay. [Fork sync #80](https://github.com/dhansak79/kosli-cli/pull/80) · [Fork merge before refactoring](https://github.com/dhansak79/kosli-cli/commit/a404816cff9cfea5edffebef47be44e4f6a865b8) · [Fork refactor](https://github.com/dhansak79/kosli-cli/commit/cf8951b357cbf135fac54c5674b7c78eda51ae04)
+
+CodeScene CLI 1.0.41 reported new findings in six files at the initial fork merge. The refactor separated flow selection, callback handling, metadata parsing, and test fixtures. All six files and the four extracted files scored 10.0 after the refactor. The two device files kept their existing scores of 9.09 and 9.38. All 27 upstream redirect test functions remained present. Fork CI and the targeted race tests passed, and the listen and receive tests passed five consecutive runs. [Fork verification](https://github.com/dhansak79/kosli-cli/pull/80) · [CodeScene delta](https://codescene.io/projects/88875/delta/results/8845844)
+
+| File | Initial fork merge | After refactoring |
+| --- | ---: | ---: |
+| `cmd/kosli/login.go` | 9.09 | 10.0 |
+| `cmd/kosli/login_test.go` | 9.68 | 10.0 |
+| `internal/login/logintest/server.go` | 9.38 | 10.0 |
+| `internal/login/metadata.go` | 9.24 | 10.0 |
+| `internal/login/redirect.go` | 9.09 | 10.0 |
+| `internal/login/redirect_test.go` | 8.47 | 10.0 |
+
+CodeRabbit's review of the incoming diff identified two reliability bugs. Focused local tests reproduced both on the original upstream merge, the refactored fork, and the source revision tagged `v2.64.2`. We reported them upstream as separate issues. [Fork review record](https://github.com/dhansak79/kosli-cli/pull/80) · [Release v2.64.2](https://github.com/kosli-dev/cli/releases/tag/v2.64.2)
+
+- A transient OAuth metadata body read failure is cached as missing metadata. A second lookup on the same flow returns the cached error without sending another request. [Upstream issue #1505](https://github.com/kosli-dev/cli/issues/1505)
+- A cancelled context can still open a loopback listener when metadata is cached. A test that cancels the context before calling `Listen` gets a redirect and a nil error. [Upstream issue #1506](https://github.com/kosli-dev/cli/issues/1506)
+
+A separate CodeRabbit review of the refactor diff reported zero findings. The two reviews covered different diffs. The confirmed bugs give us two cases for a matched replay. [Fork review record](https://github.com/dhansak79/kosli-cli/pull/80)
+
 #### Rewind and replay after the observation period
 
 After a few weeks, I'll close the tracking period and replay every upstream change we logged. During tracking, I'll save the original base and head revisions, the PR diff, upstream CI and review results, and the fork revision before any fixes. I'll retain confirmed findings and their regression tests for evaluation after the replay. The sample will include changes with and without findings.
