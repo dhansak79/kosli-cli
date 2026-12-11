@@ -1,6 +1,6 @@
 // Package logintest is a stand-in for the Kosli server's OAuth endpoints, for
-// tests of the device login. It answers from memory as RFC 8628 says a server
-// does, and opens no socket.
+// tests of the login. It answers from memory as RFC 8628 and RFC 6749 say a
+// server does, and opens no socket.
 package logintest
 
 import (
@@ -21,8 +21,12 @@ const (
 	PageWithCode = Page + "?user_code=" + UserCode
 	LoginName    = "jane@example.com"
 	DeviceCode   = "device-code-never-shown"
-	AccessToken  = "access-token-never-shown"
-	RefreshToken = "refresh-token-never-shown"
+	// AuthorizePage is where a browser is sent for a login by redirect.
+	AuthorizePage = Host + "/settings/authorize"
+	// AuthorizationCode is the one-time code a redirect carries.
+	AuthorizationCode = "authorization-code-never-shown"
+	AccessToken       = "access-token-never-shown"
+	RefreshToken      = "refresh-token-never-shown"
 	// NewAccessToken and NewRefreshToken are the pair a refresh gives.
 	NewAccessToken  = "new-access-token-never-shown"
 	NewRefreshToken = "new-refresh-token-never-shown"
@@ -37,6 +41,9 @@ const (
 	// LoginLeft is how long a login has left when it is refreshed.
 	LoginLeft = 82800 * time.Second
 )
+
+// MetadataPath is where RFC 8414 puts an authorization server's metadata.
+const MetadataPath = "/.well-known/oauth-authorization-server"
 
 // Answer is one HTTP answer from the server, or with Err set, no answer.
 type Answer struct {
@@ -94,6 +101,11 @@ var (
 		"refresh_token": "`+NewRefreshToken+`",
 		"refresh_token_expires_in": 82800
 	}`)
+	// Metadata is the authorization server metadata (RFC 8414) of a server
+	// that offers a login by redirect.
+	Metadata = metadataOf(Host)
+	// NoMetadata is the answer of a server that has no metadata.
+	NoMetadata = HTML(http.StatusNotFound)
 	// Pending is the answer to a poll before the person has decided.
 	Pending = OAuthError("authorization_pending")
 	// SlowDown is the answer to a poll that came too soon.
@@ -107,6 +119,18 @@ var (
 	Revoked = JSON(http.StatusOK, `{}`)
 )
 
+// metadataOf is the metadata of the Kosli server at host.
+func metadataOf(host string) Answer {
+	return JSON(http.StatusOK, `{
+		"issuer": "`+host+`",
+		"device_authorization_endpoint": "`+host+`/oauth/device_authorization",
+		"token_endpoint": "`+host+`/oauth/token",
+		"authorization_endpoint": "`+host+`/settings/authorize",
+		"response_types_supported": ["code"],
+		"code_challenge_methods_supported": ["S256"]
+	}`)
+}
+
 // Server is the stand-in. It is an http.RoundTripper, so inside a
 // testing/synctest bubble the bubble's clock decides when each poll happens
 // and a test can assert the gaps between them.
@@ -117,8 +141,16 @@ type Server struct {
 	Tokens []Answer
 	// Revocation is the answer to a revocation.
 	Revocation Answer
+	// Metadata is the answer to a request for the server's metadata. A
+	// server given none answers as Metadata does, for the host that was
+	// asked, as every Kosli server that offers a login does.
+	Metadata Answer
+	// DevicePath is the path of the device authorization endpoint. It
+	// defaults to the one Metadata names.
+	DevicePath string
 
 	mu          sync.Mutex
+	metadata    int
 	deviceForms []url.Values
 	tokenForms  []url.Values
 	revokeForms []url.Values
@@ -134,6 +166,12 @@ func Confirming(pendingPolls int) *Server {
 		tokens = append(tokens, Pending)
 	}
 	return &Server{Device: DeviceAuthorization, Tokens: append(tokens, Token)}
+}
+
+// Redirecting is a server that offers a login by redirect, and swaps the
+// redirect's code for a login.
+func Redirecting() *Server {
+	return &Server{Metadata: Metadata, Tokens: []Answer{Token}}
 }
 
 // Refreshing is a server that answers each refresh with answer.
@@ -167,18 +205,16 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		s.userAgents = map[string][]string{}
 	}
 	s.userAgents[req.URL.Path] = append(s.userAgents[req.URL.Path], req.Header.Get("User-Agent"))
+
 	var answer Answer
 	switch req.URL.Path {
-	case "/oauth/device_authorization":
+	case s.deviceAuthorizationPath():
 		s.deviceForms = append(s.deviceForms, req.PostForm)
 		answer = s.Device
 	case "/oauth/token":
-		s.tokenForms = append(s.tokenForms, req.PostForm)
-		s.pollTimes = append(s.pollTimes, time.Now())
-		if len(s.Tokens) == 0 {
-			return nil, errors.New("logintest: no token answer configured")
-		}
-		answer = s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+		answer = s.tokenAnswer(req)
+	case MetadataPath:
+		answer = s.metadataAnswer(req)
 	case "/oauth/revoke":
 		s.revokeForms = append(s.revokeForms, req.PostForm)
 		answer = s.Revocation
@@ -186,6 +222,30 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		answer = Answer{Status: http.StatusNotFound, ContentType: "text/plain", Body: "not found"}
 	}
 	return answer.response(req)
+}
+
+func (s *Server) deviceAuthorizationPath() string {
+	if s.DevicePath != "" {
+		return s.DevicePath
+	}
+	return "/oauth/device_authorization"
+}
+
+func (s *Server) tokenAnswer(req *http.Request) Answer {
+	s.tokenForms = append(s.tokenForms, req.PostForm)
+	s.pollTimes = append(s.pollTimes, time.Now())
+	if len(s.Tokens) == 0 {
+		return Answer{Err: errors.New("logintest: no token answer configured")}
+	}
+	return s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+}
+
+func (s *Server) metadataAnswer(req *http.Request) Answer {
+	s.metadata++
+	if s.Metadata.Status == 0 && s.Metadata.Err == nil {
+		return metadataOf(req.URL.Scheme + "://" + req.URL.Host)
+	}
+	return s.Metadata
 }
 
 func (a Answer) response(req *http.Request) (*http.Response, error) {
@@ -234,7 +294,7 @@ func (s *Server) UserAgents(path string) []string {
 func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.deviceForms) + len(s.tokenForms) + len(s.revokeForms)
+	return len(s.deviceForms) + len(s.tokenForms) + len(s.revokeForms) + s.metadata
 }
 
 // PollGaps is the wait before each poll: from start to the first poll, then
