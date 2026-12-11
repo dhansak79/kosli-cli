@@ -5,7 +5,6 @@ package logintest
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -206,28 +205,16 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		s.userAgents = map[string][]string{}
 	}
 	s.userAgents[req.URL.Path] = append(s.userAgents[req.URL.Path], req.Header.Get("User-Agent"))
-	devicePath := s.DevicePath
-	if devicePath == "" {
-		devicePath = "/oauth/device_authorization"
-	}
+
 	var answer Answer
 	switch req.URL.Path {
-	case devicePath:
+	case s.deviceAuthorizationPath():
 		s.deviceForms = append(s.deviceForms, req.PostForm)
 		answer = s.Device
 	case "/oauth/token":
-		s.tokenForms = append(s.tokenForms, req.PostForm)
-		s.pollTimes = append(s.pollTimes, time.Now())
-		if len(s.Tokens) == 0 {
-			return nil, errors.New("logintest: no token answer configured")
-		}
-		answer = s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+		answer = s.tokenAnswer(req)
 	case MetadataPath:
-		s.metadata++
-		answer = s.Metadata
-		if answer.Status == 0 && answer.Err == nil {
-			answer = metadataOf(req.URL.Scheme + "://" + req.URL.Host)
-		}
+		answer = s.metadataAnswer(req)
 	case "/oauth/revoke":
 		s.revokeForms = append(s.revokeForms, req.PostForm)
 		answer = s.Revocation
@@ -235,6 +222,30 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		answer = Answer{Status: http.StatusNotFound, ContentType: "text/plain", Body: "not found"}
 	}
 	return answer.response(req)
+}
+
+func (s *Server) deviceAuthorizationPath() string {
+	if s.DevicePath != "" {
+		return s.DevicePath
+	}
+	return "/oauth/device_authorization"
+}
+
+func (s *Server) tokenAnswer(req *http.Request) Answer {
+	s.tokenForms = append(s.tokenForms, req.PostForm)
+	s.pollTimes = append(s.pollTimes, time.Now())
+	if len(s.Tokens) == 0 {
+		return Answer{Err: errors.New("logintest: no token answer configured")}
+	}
+	return s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+}
+
+func (s *Server) metadataAnswer(req *http.Request) Answer {
+	s.metadata++
+	if s.Metadata.Status == 0 && s.Metadata.Err == nil {
+		return metadataOf(req.URL.Scheme + "://" + req.URL.Host)
+	}
+	return s.Metadata
 }
 
 func (a Answer) response(req *http.Request) (*http.Response, error) {
@@ -298,47 +309,4 @@ func (s *Server) PollGaps(start time.Time) []time.Duration {
 		previous = polled
 	}
 	return gaps
-}
-
-// Shown is the page a browser was shown.
-type Shown struct {
-	Status int
-	Body   string
-}
-
-// Return does what a browser does once the person has decided at the
-// authorize page it was opened at: it follows the server's redirect to the
-// redirect address in authorizeURL, with answer as the query. The state of
-// authorizeURL is added unless answer has a state of its own.
-func Return(authorizeURL string, answer url.Values) (*Shown, error) {
-	asked, err := url.Parse(authorizeURL)
-	if err != nil {
-		return nil, err
-	}
-	query := url.Values{}
-	for name, values := range answer {
-		query[name] = values
-	}
-	if !query.Has("state") {
-		query.Set("state", asked.Query().Get("state"))
-	}
-	return Get(asked.Query().Get("redirect_uri") + "?" + query.Encode())
-}
-
-// Get is a browser asking for address.
-func Get(address string) (*Shown, error) {
-	// A transport of its own, so that no proxy named in the environment is
-	// asked for a port of this computer.
-	browser := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
-	defer browser.CloseIdleConnections()
-	response, err := browser.Get(address)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, err
-	}
-	return &Shown{Status: response.StatusCode, Body: string(body)}, nil
 }

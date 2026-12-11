@@ -102,20 +102,7 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		loginHTTPClient, loginOpenBrowser, loginIsTerminal = originalClient, originalBrowser, originalTerminal
 		loginRedirectWait, loginGetenv, loginGOOS, loginListen = originalWait, originalGetenv, originalGOOS, originalListen
 	}()
-	loginGetenv = func(name string) string { return r.env[name] }
-	loginGOOS = "darwin"
-	if r.goos != "" {
-		loginGOOS = r.goos
-	}
-	if r.listenErr != nil {
-		loginListen = func(context.Context, *login.Flow) (*login.Redirect, error) {
-			return nil, &login.ListenError{Err: r.listenErr}
-		}
-	}
-	loginRedirectWait = 30 * time.Second
-	if r.redirectWait != 0 {
-		loginRedirectWait = r.redirectWait
-	}
+	r.configureRedirect()
 
 	host := r.host
 	if host == "" {
@@ -156,6 +143,23 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 	mu.Lock()
 	defer mu.Unlock()
 	return loginResult{output: output.String(), err: err, opened: opened, shown: shown}
+}
+
+func (r loginRun) configureRedirect() {
+	loginGetenv = func(name string) string { return r.env[name] }
+	loginGOOS = "darwin"
+	if r.goos != "" {
+		loginGOOS = r.goos
+	}
+	if r.listenErr != nil {
+		loginListen = func(context.Context, *login.Flow) (*login.Redirect, error) {
+			return nil, &login.ListenError{Err: r.listenErr}
+		}
+	}
+	loginRedirectWait = 30 * time.Second
+	if r.redirectWait != 0 {
+		loginRedirectWait = r.redirectWait
+	}
 }
 
 func requireNothingStored(t *testing.T, host string) {

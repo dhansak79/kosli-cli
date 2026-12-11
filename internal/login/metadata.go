@@ -65,6 +65,10 @@ func (f *Flow) fetchMetadata(ctx context.Context) (*serverMetadata, error) {
 		return nil, &UnreachableError{Host: f.host, Err: err}
 	}
 	defer func() { _ = response.Body.Close() }()
+	return f.readMetadata(response)
+}
+
+func (f *Flow) readMetadata(response *http.Response) (*serverMetadata, error) {
 	switch {
 	case response.StatusCode == http.StatusNotFound:
 		return nil, errNoMetadata
@@ -103,7 +107,7 @@ func (f *Flow) deviceEndpoint(ctx context.Context) (string, error) {
 // and one that is elsewhere is a NotOfferedError that names where.
 func (f *Flow) ownEndpoint(address string) (string, error) {
 	endpoint, err := url.Parse(address)
-	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+	if err != nil || !isWebEndpoint(endpoint) {
 		return "", &NotOfferedError{Host: f.host}
 	}
 	host, err := url.Parse(f.host)
@@ -111,6 +115,15 @@ func (f *Flow) ownEndpoint(address string) (string, error) {
 		return "", &NotOfferedError{Host: f.host, Elsewhere: printableName(endpoint.Scheme + "://" + endpoint.Host)}
 	}
 	return address, nil
+}
+
+func isWebEndpoint(endpoint *url.URL) bool {
+	switch endpoint.Scheme {
+	case "http", "https":
+		return endpoint.Hostname() != ""
+	default:
+		return false
+	}
 }
 
 // origin is the scheme, host name and port of address, in one form however

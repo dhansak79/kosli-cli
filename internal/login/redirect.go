@@ -149,40 +149,13 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 	waiting, done := context.WithTimeout(ctx, timeout)
 	defer done()
 	ended := make(chan received, 1)
-	var taken, wrongState atomic.Bool
+	var wrongState atomic.Bool
 	server := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		// The redirect is a short address. Any page open in the browser can
 		// send requests here, and none of them needs more.
 		MaxHeaderBytes: 16 << 10,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if status := redirect.strayStatus(r); status != 0 {
-				http.Error(w, http.StatusText(status), status)
-				return
-			}
-			// The state is what ties a redirect to the page this login
-			// opened. A request with another did not come from that page,
-			// so it must not be able to end the login, or to cost more
-			// than this comparison: one flag is all that is kept of it.
-			if !redirect.hasState(r.URL.Query().Get("state")) {
-				wrongState.Store(true)
-				http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
-				return
-			}
-			// One redirect is answered. A second, which a reloaded tab
-			// sends, would find its code already spent.
-			if !taken.CompareAndSwap(false, true) {
-				http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
-				return
-			}
-			login, err := f.answer(waiting, redirect, r.URL.Query())
-			if err != nil {
-				showPage(w, notLoggedInPage)
-			} else {
-				showPage(w, loggedInPage)
-			}
-			ended <- received{login: login, err: err}
-		}),
+		Handler:        f.redirectHandler(waiting, redirect, ended, &wrongState),
 	}
 	// The server closes the port only once it is serving, which it may not
 	// yet be when the wait ends at once.
@@ -200,6 +173,38 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 		return outcome.login, outcome.err
 	case <-waiting.Done():
 		return nil, gaveUp(ctx, wrongState.Load())
+	}
+}
+
+func (f *Flow) redirectHandler(waiting context.Context, redirect *Redirect, ended chan<- received, wrongState *atomic.Bool) http.HandlerFunc {
+	var taken atomic.Bool
+	return func(w http.ResponseWriter, r *http.Request) {
+		if status := redirect.strayStatus(r); status != 0 {
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		// The state is what ties a redirect to the page this login
+		// opened. A request with another did not come from that page,
+		// so it must not be able to end the login, or to cost more
+		// than this comparison: one flag is all that is kept of it.
+		if !redirect.hasState(r.URL.Query().Get("state")) {
+			wrongState.Store(true)
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		// One redirect is answered. A second, which a reloaded tab
+		// sends, would find its code already spent.
+		if !taken.CompareAndSwap(false, true) {
+			http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+			return
+		}
+		login, err := f.answer(waiting, redirect, r.URL.Query())
+		if err != nil {
+			showPage(w, notLoggedInPage)
+		} else {
+			showPage(w, loggedInPage)
+		}
+		ended <- received{login: login, err: err}
 	}
 }
 
@@ -273,7 +278,9 @@ func isErrorCode(code string) bool {
 		return false
 	}
 	for _, char := range code {
-		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '_' {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '_':
+		default:
 			return false
 		}
 	}

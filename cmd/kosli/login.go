@@ -150,7 +150,8 @@ func (o *loginOptions) confirm(ctx context.Context, flow *login.Flow, host strin
 		if why != "" {
 			logger.Info("Logging in with a one-time code, as %s.", why)
 		}
-		return confirmWithCode(ctx, flow, host, in, offerBrowser)
+		logger.Debug("asking %s for a one-time code", host)
+		return confirmWithCode(ctx, flow, in, offerBrowser)
 	}
 	switch {
 	case o.deviceCode, o.noBrowser:
@@ -161,6 +162,10 @@ func (o *loginOptions) confirm(ctx context.Context, flow *login.Flow, host strin
 		return withCode(remote)
 	}
 
+	return confirmInBrowser(ctx, flow, host, withCode)
+}
+
+func confirmInBrowser(ctx context.Context, flow *login.Flow, host string, withCode func(string) (*login.Login, error)) (*login.Login, error) {
 	logger.Debug("asking %s where its authorize page is", host)
 	redirect, err := loginListen(ctx, flow)
 	var notOffered *login.RedirectNotOfferedError
@@ -191,7 +196,10 @@ func remoteSession(goos string, getenv func(string) string) string {
 		}
 	}
 	// macOS and Windows have a display without saying so in the environment.
-	if goos == "linux" && getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
+	if goos != "linux" {
+		return ""
+	}
+	if getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
 		return "there is no display here to open a browser on"
 	}
 	return ""
@@ -199,8 +207,7 @@ func remoteSession(goos string, getenv func(string) string) string {
 
 // confirmWithCode has the person confirm the login by a one-time code, on a
 // page that can be opened on any device.
-func confirmWithCode(ctx context.Context, flow *login.Flow, host string, in io.Reader, offerBrowser bool) (*login.Login, error) {
-	logger.Debug("asking %s for a one-time code", host)
+func confirmWithCode(ctx context.Context, flow *login.Flow, in io.Reader, offerBrowser bool) (*login.Login, error) {
 	code, err := flow.Start(ctx)
 	if err != nil {
 		return nil, loginNotStarted(err)
