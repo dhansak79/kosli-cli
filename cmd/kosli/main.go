@@ -11,14 +11,15 @@ import (
 )
 
 var (
-	logger      *log.Logger
-	kosliClient *requests.Client
+	logger         *log.Logger
+	kosliClient    *requests.Client
+	newKosliClient = requests.NewKosliClient
 )
 
 func init() {
 	logger = log.NewStandardLogger()
 	// needed for some tests, actual CLI client is initialized in root.go
-	kosliClient, _ = requests.NewKosliClient("", 3, false, logger)
+	kosliClient, _ = newKosliClient("", 3, false, logger)
 }
 
 func main() {

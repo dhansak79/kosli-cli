@@ -148,6 +148,43 @@ In *Code for Machines, Not Just Humans*, five medium-sized models introduced tes
 
 The comparisons cover the tests documented in each PR. Some suites require Docker, kind, cloud accounts, or a live Kosli server. Fork CI compiles all Go test packages, runs Go vet, and runs selected offline suites with the race detector. Live integration tests remain part of release verification. [Fork CI workflow](https://github.com/dhansak79/kosli-cli/blob/042022c90cfa1543c8f9f35e62e0b841f3a0ace0/.github/workflows/fork-ci.yml) · [Upstream test guidance](https://github.com/kosli-dev/cli/blob/9d81647445fa2aed2d9da1be5581ea023952e575/CONTRIBUTING.md)
 
+### Mutation testing
+
+Statement coverage measures which statements ran. Mutation testing measures whether the tests fail when a tool makes a small change to the code. We used Gremlins v0.8.0 with Go 1.27.4 on macOS arm64. It tries one change at a time and reports whether the tests catch it. [Gremlins documentation](https://gremlins.dev/latest/)
+
+The `internal/requests` pilot had 96.6% statement coverage and caught 74 of the 82 mutations that completed with a test verdict (90.2%). One surviving mutation skipped closing the first multipart attachment. It also survived a rerun with the full package suite, which makes attachment cleanup a concrete candidate for a regression test. [Multipart cleanup loop](https://github.com/dhansak79/kosli-cli/blob/99ec30a0130e9cb4693b11f915c63e58d2948b89/internal/requests/multipart.go#L43-L53)
+
+#### Repository scan
+
+The 12 December 2026 scan used fork `main` at commit `99ec30a0` and included all 37 Go packages. The short test baseline passed in 34 packages. The CLI, digest, and Docker packages needed filters for service-dependent cases. Docker and the local Kosli test stack were unavailable. The scratch test filters retained passing subtests where a suite mixed offline and service-dependent cases. [Source revision](https://github.com/dhansak79/kosli-cli/tree/99ec30a0130e9cb4693b11f915c63e58d2948b89)
+
+Gremlins ran the internal packages with its default operators. The CLI's filtered baseline passed with 64.8% statement coverage, but the first parallel Gremlins run timed out on every attempted covered mutation. For the CLI we used go-mutants at `e7e4105e`, which builds the instrumented test binary once and enables one mutation per run. That run used comparison, condition negation, integer and float arithmetic, and arithmetic assignment operators. The runners used different operators, so the table reports separate figures. [go-mutants source revision](https://github.com/P4suta/go-mutants/tree/e7e4105e82f9b1bf9b6680038e7733ffc5ccee50)
+
+| Scope | Runner | Caught | Survived | Uncovered | Build failed | Timed out | Efficacy |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 34 internal packages | Gremlins | 1,516 | 191 | 157 | 149 | 23 | 88.8% |
+| `internal/digest` | Gremlins | 136 | 16 | 6 | 8 | 0 | 89.5% |
+| `internal/docker` | Gremlins | 0 | 0 | 14 | 0 | 0 | Unscored |
+| `cmd/kosli` | go-mutants | 2,273 | 165 | 1,226 | 0 | 5 | 93.2% |
+
+Efficacy is caught divided by caught plus survived. Uncovered mutations, build failures, and timeouts have separate counts. The CLI runner's native score was 62.1% because it includes uncovered mutations as survivors and counts timeouts as detections. The Docker package had no test verdicts because its own suite needed a daemon and local registry.
+
+In the CLI, reversing the artifact compliance condition in `get snapshot` survived the full offline suite. The test that exercised the renderer checked the relative timestamp. A table-output test with a compliant artifact and a non-compliant artifact would verify the exact compliance value in each row. This is the first gap to close because the output informs a compliance decision. [Snapshot table renderer](https://github.com/dhansak79/kosli-cli/blob/99ec30a0130e9cb4693b11f915c63e58d2948b89/cmd/kosli/getSnapshot.go#L189-L219)
+
+One confirmed digest survivor skipped adding the symlink target text to a directory digest. A test that holds the link name constant, changes the target text, and asserts that the digest changes would cover this behaviour. [Directory symlink hashing](https://github.com/dhansak79/kosli-cli/blob/99ec30a0130e9cb4693b11f915c63e58d2948b89/internal/digest/directory_entries.go#L76-L99)
+
+Two other mutations survived full offline package reruns. The Kubernetes mutation could make a snapshot with only an explicit namespace exclusion return no pods. The build execution mutation removed the fallback that terminates a child that ignores the first signal. A fixture with one excluded and one retained namespace and a test with a child that ignores the first signal would cover these paths. [Namespace selection](https://github.com/dhansak79/kosli-cli/blob/99ec30a0130e9cb4693b11f915c63e58d2948b89/internal/kube/pod_collection.go#L76-L95) · [Build signal handling](https://github.com/dhansak79/kosli-cli/blob/99ec30a0130e9cb4693b11f915c63e58d2948b89/internal/buildexec/buildexec_unix.go#L31-L55)
+
+CodeScene scored `getSnapshot.go`, `multipart.go`, and `directory_entries.go` at 10.0. We would add regression tests for the confirmed behaviours and rerun their exact mutants. Other survivors need review for observable effects before they become test work.
+
+The fork's CI discovers every Go package. Pull requests run Gremlins on changed production lines across those packages. A manual run or a change to the mutation workflow, test filter, or Go module files starts a full scan. The full scan splits the CLI by source file and the other packages into batches. The Docker and digest packages share a dedicated job with a local registry. That job runs one mutation at a time because the tests modify shared image tags and containers. The CLI runners pull a pinned Alpine image once so the Docker fingerprint and snapshot tests can run during mutation analysis. Each job publishes a JSON report and applies no minimum mutation score. [Mutation workflow](../../.github/workflows/pr-mutation-tests.yml)
+
+The first CI run with Docker reached all 14 mutants in `internal/docker`. Eight were killed and six survived. All 14 were uncovered in the initial local run, where the Docker daemon was unavailable. [Docker mutation report](https://github.com/dhansak79/kosli-cli/actions/runs/48936528203/artifacts/16601096575)
+
+The CLI tests use a loopback Kosli mock in mutation CI. Each test process gets its own port and state. The fixture implements status, flows, environments, controls, trails, artifact reporting and lookup, search, typed snapshots, policies, and custom attestation types. Unexpected endpoints fail explicitly. In a local baseline with Docker disabled, CLI statement coverage rose from 64.8% to 77.6%. The CI exclusion list went from 104 to 46 test and suite paths. The remaining paths cover the live OpenAPI contract, backend API behavior beyond the mock, and external providers. [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
+
+The local `make test_local` target packages the mock and Docker fixtures for contributors. On macOS with Docker Desktop, the short suite passed across 37 Go packages. Statement coverage was 81.9% across the run and 77.7% in the CLI package. The Kubernetes integration suite also passed separately against a temporary kind cluster. Upstream's integration workflow uses the actual Kosli server image from a private ECR registry and uses provider credentials for tests against those services. Contributors can run the short suite without access to that registry. [Local test instructions](../../CONTRIBUTING.md#running-tests) · [Upstream integration workflow](https://github.com/kosli-dev/cli/blob/cd0036cb846b20d48033462decee5862d806153c/.github/workflows/test.yml)
+
 ## What the second review found
 
 ### An upstream security fix

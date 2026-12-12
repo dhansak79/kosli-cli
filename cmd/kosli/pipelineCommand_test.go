@@ -17,7 +17,10 @@ type PipelineCommandTestSuite struct {
 
 func (suite *PipelineCommandTestSuite) TestPipelineCommandCmd() {
 	defaultKosliArguments := " -H http://localhost:8001 --org docs-cmd-test-user -a eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6ImNkNzg4OTg5In0.e8i_lA_QrEhFncb05Xw6E_tkCHU9QfcY4OLTVUCHffY"
-	defaultArtifactArguments := " --flow newFlow --build-url https://www.yr.no --commit-url https://www.nrk.no"
+	const flow = "pipeline-report-artifact"
+	defaultArtifactArguments := " --flow " + flow + " --build-url https://www.yr.no --commit-url https://www.nrk.no"
+	_, _, _, _, err := executeCommandC("create flow " + flow + " --use-empty-template" + defaultKosliArguments)
+	suite.Require().NoError(err)
 	defaultRepoRoot := " --repo-root ../.. "
 
 	repo, err := git.PlainOpen("../..")

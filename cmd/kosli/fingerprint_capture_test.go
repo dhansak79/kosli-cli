@@ -8,9 +8,7 @@ import (
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/digest"
-	"github.com/kosli-dev/cli/internal/docker"
 	"github.com/kosli-dev/cli/internal/version"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -25,7 +23,6 @@ import (
 // contract and breaks customer pipelines, regardless of cause.
 type FingerprintCaptureTestSuite struct {
 	suite.Suite
-	dockerImage string
 }
 
 const (
@@ -42,15 +39,6 @@ const (
 	// release exists. Stubbed in via SetCheckForUpdateOverride.
 	fakeUpdateNotice = "\nA new version of the Kosli CLI is available: v9.99.0 (you have v0.0.1)\nUpgrade: https://docs.kosli.com/getting_started/install/\n"
 )
-
-// SetupSuite pulls the alpine test image used by the docker variant. Same
-// pattern as FingerprintTestSuite in fingerprint_test.go — the image is
-// pinned by digest so the assertion can be exact.
-func (suite *FingerprintCaptureTestSuite) SetupSuite() {
-	suite.dockerImage = "library/alpine@sha256:" + alpineFingerprint
-	err := docker.PullDockerImage(suite.dockerImage)
-	require.NoError(suite.T(), err)
-}
 
 // TestFingerprintFile_CaptureCleanliness pins the contract for the
 // most common shell-capture pattern: `kosli fingerprint <file> --artifact-type=file`.
@@ -124,7 +112,7 @@ func (suite *FingerprintCaptureTestSuite) TestFingerprintDocker_CaptureCleanline
 	})()
 
 	_, combined, stdout, stderr, err := executeCommandC(
-		"fingerprint --artifact-type docker " + suite.dockerImage)
+		"fingerprint --artifact-type docker " + ensureDockerTestImage(suite.T()))
 	suite.Require().NoError(err)
 
 	suite.Equal(alpineFingerprint+"\n", stdout,

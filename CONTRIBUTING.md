@@ -2,6 +2,14 @@
 
 ## Running tests
 
+Use this command from a regular clone with Docker running and port 5001 available.
+
+```sh
+make test_local
+```
+
+This target starts a temporary local registry and uses the Kosli API mock. The first run downloads the Docker fixtures. The [mock exclusion list](cmd/kosli/mutation-ci-skip.txt) records the CLI tests that need further setup. The full integration target also needs access to the Kosli test server image and any credentials required by the provider tests.
+
 To run all tests, including the kubernetes tests, which take a few minutes:
 ```
 make test_integration_full

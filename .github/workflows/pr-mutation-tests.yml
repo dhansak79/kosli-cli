@@ -1,0 +1,107 @@
+name: PR mutation tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/kosli/mutation-ci-skip.txt'
+      - '.github/scripts/plan-mutations.py'
+      - '.github/workflows/pr-mutation-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-mutation-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan mutation jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_work: ${{ steps.plan.outputs.has_work }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Discover Go packages and plan mutation scope
+        id: plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/plan-mutations.py
+
+  gremlins:
+    name: Gremlins (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.cli && 120 || 60 }}
+    services:
+      registry:
+        image: ${{ matrix.docker && 'registry:2' || '' }}
+        ports:
+          - 5001:5000
+    env:
+      KOSLI_TESTS: 'true'
+      KOSLI_MUTATION_CI: 'true'
+      AWS_EC2_METADATA_DISABLED: 'true'
+      GOFLAGS: '-short -p=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Configure CLI test fixtures
+        if: matrix.cli
+        run: |
+          git config --global user.name 'Kosli mutation CI'
+          git config --global user.email 'kosli-mutation-ci@example.invalid'
+          echo 'GOFLAGS=-short -p=2 -ldflags=-w' >> "$GITHUB_ENV"
+          docker pull "alpine@$ALPINE_DIGEST"
+          echo 'KOSLI_MUTATION_DOCKER=true' >> "$GITHUB_ENV"
+        env:
+          ALPINE_DIGEST: sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5
+
+      - name: Prepare Docker integration fixtures
+        if: matrix.docker
+        run: |
+          curl --fail --silent --show-error --max-time 2 --retry 15 --retry-all-errors --retry-delay 1 http://localhost:5001/v2/
+          echo 'GOFLAGS=-short -p=1' >> "$GITHUB_ENV"
+
+      - name: Run Gremlins
+        uses: go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6 # v2.0.1
+        with:
+          version: v0.8.0
+          args: >-
+            ${{ matrix.options }}
+            --workers=${{ matrix.docker && 1 || matrix.cli && 2 || 4 }} --test-cpu=1
+            --timeout-min=${{ matrix.cli && '90s' || '30s' }} --timeout-max=2m
+            --output-statuses=lctkve --output-diff-statuses=l
+            --output="${{ runner.temp }}/mutation-report.json"
+            ${{ matrix.packages }}
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-${{ matrix.name }}
+          path: ${{ runner.temp }}/mutation-report.json
+          if-no-files-found: ignore

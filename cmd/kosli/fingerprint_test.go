@@ -3,8 +3,6 @@ package main
 import (
 	"testing"
 
-	"github.com/kosli-dev/cli/internal/docker"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -13,13 +11,6 @@ import (
 // returns the current testing context
 type FingerprintTestSuite struct {
 	suite.Suite
-	imageName string
-}
-
-func (suite *FingerprintTestSuite) SetupSuite() {
-	suite.imageName = "library/alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5"
-	err := docker.PullDockerImage(suite.imageName)
-	require.NoError(suite.T(), err)
 }
 
 func (suite *FingerprintTestSuite) TestFingerprintCmd() {
@@ -78,16 +69,6 @@ func (suite *FingerprintTestSuite) TestFingerprintCmd() {
 			wantError: true,
 		},
 		{
-			name:   "docker fingerprint works when the image is available",
-			cmd:    "fingerprint --artifact-type docker alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5",
-			golden: "e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5\n",
-		},
-		{
-			name:      "docker fingerprint fails when the image is NOT available",
-			cmd:       "fingerprint --artifact-type docker nginx-not-existing",
-			wantError: true,
-		},
-		{
 			name:      "non-existing file fingerprint",
 			cmd:       "fingerprint --artifact-type file not-existing.txt",
 			wantError: true,
@@ -119,6 +100,22 @@ func (suite *FingerprintTestSuite) TestFingerprintCmd() {
 		},
 	}
 	runTestCmd(suite.T(), tests)
+}
+
+func (suite *FingerprintTestSuite) TestFingerprintDockerCmd() {
+	image := ensureDockerTestImage(suite.T())
+	runTestCmd(suite.T(), []cmdTestCase{
+		{
+			name:   "docker fingerprint works when the image is available",
+			cmd:    "fingerprint --artifact-type docker " + image,
+			golden: alpineFingerprint + "\n",
+		},
+		{
+			name:      "docker fingerprint fails when the image is NOT available",
+			cmd:       "fingerprint --artifact-type docker nginx-not-existing",
+			wantError: true,
+		},
+	})
 }
 
 // In order for 'go test' to run this suite, we need to create
