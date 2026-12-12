@@ -11,11 +11,18 @@ import (
 var mockSHA256 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type mockArtifact struct {
-	Fingerprint  string `json:"fingerprint"`
-	Filename     string `json:"filename"`
-	Name         string `json:"template_reference_name"`
-	TrailName    string `json:"trail_name"`
-	Commit       string `json:"git_commit"`
+	Fingerprint string `json:"fingerprint"`
+	Filename    string `json:"filename"`
+	Name        string `json:"template_reference_name"`
+	TrailName   string `json:"trail_name"`
+	Commit      string `json:"git_commit"`
+	CommitURL   string `json:"commit_url"`
+	BuildURL    string `json:"build_url"`
+	RepoInfo    struct {
+		Name string `json:"name"`
+	} `json:"repo_info"`
+	sequence     int
+	state        string
 	ExternalURLs map[string]struct {
 		URL         string `json:"href"`
 		Fingerprint string `json:"fingerprint"`
@@ -29,6 +36,9 @@ type mockArtifactKey struct {
 
 func (mock *kosliMock) registerArtifacts(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/artifacts/{org}/{flow}", mock.reportArtifact)
+	mux.HandleFunc("GET /api/v2/artifacts/{org}/{flow}/{kind}/{identity}", mock.lookupArtifact)
+	mux.HandleFunc("GET /api/v2/artifacts/{org}", mock.listArtifacts)
+	mux.HandleFunc("GET /api/v2/search/{org}/sha/{identity}", mock.searchArtifacts)
 }
 
 func (mock *kosliMock) reportArtifact(w http.ResponseWriter, r *http.Request) {
@@ -47,10 +57,18 @@ func (mock *kosliMock) reportArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trail := mockTrailKey{flow: flow, name: artifact.TrailName}
+	artifact.state = mock.artifactState(trail)
 	if artifact.TrailName != "" && mock.trails[trail] == nil {
-		mockError(w, http.StatusNotFound, fmt.Sprintf("Trail with name '%s' does not exist for Organization '%s' and Flow '%s'", trail.name, flow.org, flow.name))
-		return
+		mock.trails[trail] = &mockTrail{
+			Name:             trail.name,
+			LastModifiedAt:   mockTimestamp,
+			ComplianceState:  artifact.state,
+			ComplianceStatus: mockMissingAttestations(mock.flows[flow].Template),
+			Events:           []map[string]any{{"type": "trail_reported", "timestamp": mockTimestamp}},
+		}
 	}
+	mock.artifactSequence++
+	artifact.sequence = mock.artifactSequence
 	name := artifact.Name
 	if name == "" {
 		name = artifact.Fingerprint

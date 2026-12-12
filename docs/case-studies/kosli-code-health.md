@@ -181,7 +181,7 @@ The fork's CI discovers every Go package. Pull requests run Gremlins on changed 
 
 The first CI run with Docker reached all 14 mutants in `internal/docker`. Eight were killed and six survived. All 14 were uncovered in the initial local run, where the Docker daemon was unavailable. [Docker mutation report](https://github.com/dhansak79/kosli-cli/actions/runs/48936528203/artifacts/16601096575)
 
-The CLI tests use a loopback Kosli mock in mutation CI. Each test process gets its own port and state. The fixture implements status, flows, environments, controls, trails, artifact submission, typed snapshots, policies, and custom attestation types. Unexpected endpoints fail explicitly. In a local baseline with Docker disabled, CLI statement coverage rose from 64.8% to 75.8%. The CI exclusion list went from 104 to 53 test and suite paths. The remaining paths cover the live OpenAPI contract, backend API behavior beyond the mock, and external providers. [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
+The CLI tests use a loopback Kosli mock in mutation CI. Each test process gets its own port and state. The fixture implements status, flows, environments, controls, trails, artifact reporting and lookup, search, typed snapshots, policies, and custom attestation types. Unexpected endpoints fail explicitly. In a local baseline with Docker disabled, CLI statement coverage rose from 64.8% to 77.6%. The CI exclusion list went from 104 to 46 test and suite paths. The remaining paths cover the live OpenAPI contract, backend API behavior beyond the mock, and external providers. [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
 
 ## What the second review found
 

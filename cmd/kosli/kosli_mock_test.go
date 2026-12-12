@@ -53,6 +53,7 @@ func (mock *kosliMockTransport) RoundTrip(request *http.Request) (*http.Response
 }
 
 type kosliMock struct {
+	artifactSequence int
 	policies         map[mockResourceKey]*mockPolicy
 	attestationTypes map[mockResourceKey]*mockAttestationType
 	trails           map[mockTrailKey]*mockTrail
