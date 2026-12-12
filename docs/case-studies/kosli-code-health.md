@@ -183,6 +183,8 @@ The first CI run with Docker reached all 14 mutants in `internal/docker`. Eight 
 
 The CLI tests use a loopback Kosli mock in mutation CI. Each test process gets its own port and state. The fixture implements status, flows, environments, controls, trails, artifact reporting and lookup, search, typed snapshots, policies, and custom attestation types. Unexpected endpoints fail explicitly. In a local baseline with Docker disabled, CLI statement coverage rose from 64.8% to 77.6%. The CI exclusion list went from 104 to 46 test and suite paths. The remaining paths cover the live OpenAPI contract, backend API behavior beyond the mock, and external providers. [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
 
+The local `make test_local` target packages the mock and Docker fixtures for contributors. On macOS with Docker Desktop, the short suite passed across 37 Go packages. Statement coverage was 81.9% across the run and 77.7% in the CLI package. The Kubernetes integration suite also passed separately against a temporary kind cluster. Upstream's integration workflow uses the actual Kosli server image from a private ECR registry and uses provider credentials for tests against those services. Contributors can run the short suite without access to that registry. [Local test instructions](../../CONTRIBUTING.md#running-tests) · [Upstream integration workflow](https://github.com/kosli-dev/cli/blob/cd0036cb846b20d48033462decee5862d806153c/.github/workflows/test.yml)
+
 ## What the second review found
 
 ### An upstream security fix

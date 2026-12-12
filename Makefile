@@ -1,4 +1,4 @@
-.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network test_setup test_compile test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
+.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network test_setup test_compile test_local test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
 .DEFAULT: help
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
@@ -152,6 +152,15 @@ setup_test_to_use_staging_server_image:
 	@KOSLI_SERVER_IMAGE=placeholder docker compose down -v
 	@echo "Now run make test_integration"
 	@echo "To look at the logs from kosli server run: make follow_integration_test_server"
+
+test_local: ## Run the short suite with Docker and a local Kosli mock
+	@set -eu; \
+	registry_id=$$(docker run --rm --detach --publish 127.0.0.1:5001:5000 registry:2); \
+	trap 'docker stop "$$registry_id" >/dev/null' EXIT; \
+	curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5001/v2/ >/dev/null; \
+	docker pull alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5; \
+	export KOSLI_TESTS=true KOSLI_MUTATION_CI=true KOSLI_MUTATION_DOCKER=true AWS_EC2_METADATA_DISABLED=true $(FAKE_CI_ENV); \
+	go test -short -p=1 -ldflags=-w -count=1 -cover ./...
 
 test_integration: deps vet ensure_network test_setup ## Run tests except the too slow ones
 	@[ -e ~/.kosli.yml ] && mv ~/.kosli.yml ~/.kosli-renamed.yml || true
