@@ -177,13 +177,30 @@ Two other mutations survived full offline package reruns. The Kubernetes mutatio
 
 CodeScene scored `getSnapshot.go`, `multipart.go`, and `directory_entries.go` at 10.0. We would add regression tests for the confirmed behaviours and rerun their exact mutants. Other survivors need review for observable effects before they become test work.
 
+#### GitHub Actions results
+
 The fork's CI discovers every Go package. Pull requests run Gremlins on changed production lines across those packages. A manual run or a change to the mutation workflow, test filter, or Go module files starts a full scan. The full scan splits the CLI by source file and the other packages into batches. The Docker and digest packages share a dedicated job with a local registry. That job runs one mutation at a time because the tests modify shared image tags and containers. The CLI runners pull a pinned Alpine image once so the Docker fingerprint and snapshot tests can run during mutation analysis. Each job publishes a JSON report and applies no minimum mutation score. [Mutation workflow](../../.github/workflows/pr-mutation-tests.yml)
 
 The first CI run with Docker reached all 14 mutants in `internal/docker`. Eight were killed and six survived. All 14 were uncovered in the initial local run, where the Docker daemon was unavailable. [Docker mutation report](https://github.com/dhansak79/kosli-cli/actions/runs/48936528203/artifacts/16601096575)
 
 The CLI tests use a loopback Kosli mock in mutation CI. Each test process gets its own port and state. The fixture implements status, flows, environments, controls, trails, artifact reporting and lookup, search, typed snapshots, policies, and custom attestation types. Unexpected endpoints fail explicitly. In a local baseline with Docker disabled, CLI statement coverage rose from 64.8% to 77.6%. The CI exclusion list went from 104 to 46 test and suite paths. The remaining paths cover the live OpenAPI contract, backend API behavior beyond the mock, and external providers. [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
 
+Both complete GitHub Actions scans used Gremlins v0.8.0 and reported the same 4,589 mutation IDs. The run with fixtures passed all 15 jobs after a retry of the job interrupted by a hosted runner shutdown. [First full CI scan](https://github.com/dhansak79/kosli-cli/actions/runs/48932651051) · [Full scan with fixtures](https://github.com/dhansak79/kosli-cli/actions/runs/48938711056)
+
+| Full CI scan | Caught | Survived | Uncovered | Not viable | Timed out |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before the fixtures (`4c50912f`) | 2,779 | 309 | 1,207 | 275 | 19 |
+| With the fixtures (`a298b97e`) | 3,018 | 335 | 915 | 296 | 25 |
+
+The second run caught 239 more mutations overall. Comparing the same IDs shows that tests caught 222 previously uncovered mutations and ran without catching a further 49. Those changes help distinguish gaps in the test setup from gaps in what the tests assert. [Full scan with fixtures](https://github.com/dhansak79/kosli-cli/actions/runs/48938711056)
+
 The local `make test_local` target packages the mock and Docker fixtures for contributors. On macOS with Docker Desktop, the short suite passed across 37 Go packages. Statement coverage was 81.9% across the run and 77.7% in the CLI package. The Kubernetes integration suite also passed separately against a temporary kind cluster. Upstream's integration workflow uses the actual Kosli server image from a private ECR registry and uses provider credentials for tests against those services. Contributors can run the short suite without access to that registry. [Local test instructions](../../CONTRIBUTING.md#running-tests) · [Upstream integration workflow](https://github.com/kosli-dev/cli/blob/cd0036cb846b20d48033462decee5862d806153c/.github/workflows/test.yml)
+
+#### Reviewing the test fixtures
+
+Local CodeRabbit review found three defects in the new mock. Renaming a flow or environment could overwrite a different resource, and renaming a flow could leave its artifacts indexed under the old name. We rejected occupied names, keyed trails and artifacts by flow identity, and added regression tests for the affected routes. The local follow-up review reported zero findings on the rename patch. [Fork PR #86](https://github.com/dhansak79/kosli-cli/pull/86) · [Rename fixes and tests](https://github.com/dhansak79/kosli-cli/commit/7c37782d)
+
+A local rerun also caught an empty registry response during startup. We updated both the Make target and the workflow to retry it. The local suite passed again, CodeScene passed, and the fork merged the PR. GitHub started a repeat mutation scan on the final PR head. [Registry retry](https://github.com/dhansak79/kosli-cli/commit/02da4789) · [CodeScene review](https://codescene.io/projects/88875/delta/results/8861609) · [Repeat CI scan](https://github.com/dhansak79/kosli-cli/actions/runs/49005271636)
 
 ## What the second review found
 
