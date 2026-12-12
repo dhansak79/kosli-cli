@@ -172,6 +172,49 @@ At this checkpoint, the fork had 29 issues, including follow-ups, test gaps, and
 
 My hypothesis is that CodeRabbit can analyse some behaviours more reliably when the control flow and tests are easier to trace. Splitting code can also increase the number of files a reviewer must inspect. The case study records findings from a second review. Measuring the effect of code structure requires paired CodeRabbit reviews of the same behaviour before and after refactoring, with comparable review scope and independent verification of the findings.
 
+#### Refactoring issue tracker
+
+The fork links track triage and local fixes. The upstream column records public reports and fixes. A dash means no public upstream link is recorded.
+
+| Finding | Fork status | Raised / fixed upstream |
+| --- | --- | --- |
+| Startup token warnings ignore configured quiet mode | Fixed via upstream | Raised in [#1470](https://github.com/kosli-dev/cli/issues/1470), fixed in [#1472](https://github.com/kosli-dev/cli/pull/1472) |
+| Registry help disagrees with credential validation | Fixed via upstream | Raised in [#1482](https://github.com/kosli-dev/cli/issues/1482), fixed in [#1485](https://github.com/kosli-dev/cli/pull/1485) |
+| Policy directory symlink handling (CWE-59) | Fixed via [fork sync #44](https://github.com/dhansak79/kosli-cli/pull/44) | [Published advisory](https://github.com/kosli-dev/cli/security/advisories/GHSA-wrv6-v9jq-x9jp), fixed in [#1484](https://github.com/kosli-dev/cli/pull/1484) and released in [v2.63.1](https://github.com/kosli-dev/cli/releases/tag/v2.63.1) |
+| Refused renewal leaves an ended login cached | Fixed via [fork sync #77](https://github.com/dhansak79/kosli-cli/pull/77) | Raised in [#1499](https://github.com/kosli-dev/cli/issues/1499), fixed in [#1500](https://github.com/kosli-dev/cli/pull/1500) |
+| Login caches a transient OAuth metadata read failure | Verified on the fork | Raised in [#1505](https://github.com/kosli-dev/cli/issues/1505), open |
+| Browser login can open a listener after cancellation | Verified on the fork | Raised in [#1506](https://github.com/kosli-dev/cli/issues/1506), open |
+| [#4](https://github.com/dhansak79/kosli-cli/issues/4) Report negative array indexes in golden JSON paths | Ready for fix · Low | — |
+| [#5](https://github.com/dhansak79/kosli-cli/issues/5) Define whole-line matching for golden regex files | Needs validation · Low | — |
+| [#6](https://github.com/dhansak79/kosli-cli/issues/6) Reject conflicting golden expectations before running a test command | Ready for fix · Medium | — |
+| [#7](https://github.com/dhansak79/kosli-cli/issues/7) Report scanner errors during golden regex comparisons | Ready for fix · Low | — |
+| [#8](https://github.com/dhansak79/kosli-cli/issues/8) Assert zero ECS artifacts for the wrong region | Needs validation · Medium | — |
+| [#14](https://github.com/dhansak79/kosli-cli/issues/14) Apply policy bundle limits during collection | Ready for fix · High | — |
+| [#15](https://github.com/dhansak79/kosli-cli/issues/15) Handle symbolic-link policy directory arguments consistently | Closed after verifying the upstream fix | Fixed by [#1484](https://github.com/kosli-dev/cli/pull/1484) |
+| [#16](https://github.com/dhansak79/kosli-cli/issues/16) Keep policy citations separate from custom outputs in table rendering | Ready for fix · Medium | — |
+| [#17](https://github.com/dhansak79/kosli-cli/issues/17) Coordinate CLI hardening follow-up with upstream | Coordination · Medium | — |
+| [#19](https://github.com/dhansak79/kosli-cli/issues/19) Preserve GitHub HTTP behaviour when debug logging is enabled | Ready for fix · High | Raised the response read error in [#1508](https://github.com/kosli-dev/cli/issues/1508), open |
+| [#20](https://github.com/dhansak79/kosli-cli/issues/20) Limit private repository content in GitHub debug output | Ready for fix · High | — |
+| [#21](https://github.com/dhansak79/kosli-cli/issues/21) Distinguish incomplete GitHub signer lookups from unresolved signers | Ready for fix · High | Raised in [the discussion on #1284](https://github.com/kosli-dev/cli/issues/1284#issuecomment-7641860660), open |
+| [#25](https://github.com/dhansak79/kosli-cli/issues/25) Check Azure Apps log evidence during deployments | Needs validation · Medium | — |
+| [#26](https://github.com/dhansak79/kosli-cli/issues/26) Support verified Kudu endpoints in App Service Environments | Needs validation · Medium | — |
+| [#27](https://github.com/dhansak79/kosli-cli/issues/27) Bound the duration of Azure Kudu package downloads | Ready for fix · Medium | — |
+| [#28](https://github.com/dhansak79/kosli-cli/issues/28) Use downloaded ZIP logs for Azure Apps fingerprints | Ready for fix · High | Raised in [#1507](https://github.com/kosli-dev/cli/issues/1507), open |
+| [#29](https://github.com/dhansak79/kosli-cli/issues/29) Handle empty Azure App Service deployment packages | Needs validation · Medium | — |
+| [#33](https://github.com/dhansak79/kosli-cli/issues/33) Treat an omitted request method like explicit GET | Ready for fix · Low | — |
+| [#34](https://github.com/dhansak79/kosli-cli/issues/34) Keep the multipart boundary in the outgoing Content-Type header | Ready for fix · Medium | — |
+| [#35](https://github.com/dhansak79/kosli-cli/issues/35) Report useful HTTP errors when JSON has no text message | Ready for fix · Medium | — |
+| [#36](https://github.com/dhansak79/kosli-cli/issues/36) Close multipart attachments after copying each part | Ready for fix · Medium | — |
+| [#37](https://github.com/dhansak79/kosli-cli/issues/37) Preserve typed retry errors from uploads | Ready for fix · Medium | — |
+| [#38](https://github.com/dhansak79/kosli-cli/issues/38) Keep conflict retry delays within the configured limit | Ready for fix · Medium | — |
+| [#40](https://github.com/dhansak79/kosli-cli/issues/40) Preserve CI namespace metadata when explicit flags identify the same repository | Ready for fix · Medium | — |
+| [#42](https://github.com/dhansak79/kosli-cli/issues/42) Remove the unused organisation argument from the environment fixture | Ready for fix · Low | — |
+| [#46](https://github.com/dhansak79/kosli-cli/issues/46) Fix the Jira issue-fields shell example | Ready for fix · Low | — |
+| [#48](https://github.com/dhansak79/kosli-cli/issues/48) Assert that an empty Kubernetes namespace returns no pod data | Fixed in [fork PR #49](https://github.com/dhansak79/kosli-cli/pull/49) | — |
+| [#60](https://github.com/dhansak79/kosli-cli/issues/60) Verify when Bitbucket evidence should report a merge timestamp | Needs validation · High | — |
+| [#61](https://github.com/dhansak79/kosli-cli/issues/61) Confirm the Bitbucket V2 approval state contract | Needs validation · Medium | — |
+| Pin the test identity used to create Git fixtures | Fixed in [fork PR #68](https://github.com/dhansak79/kosli-cli/pull/68) | — |
+
 ### Comparing the two review workflows over time
 
 For each upstream change we merge into the fork, I want to measure what the fork workflow detects, which check detects it, and how much effort verification takes. The baseline is the documented fork workflow and the public upstream checks as of 10 December 2026. Upstream evidence comes from its contribution guide, PR activity, and CI runs.
