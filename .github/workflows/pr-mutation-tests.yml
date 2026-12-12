@@ -4,81 +4,94 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'internal/kube/*.go'
-      - 'internal/requests/*.go'
-      - 'internal/sonar/*.go'
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/kosli/mutation-ci-skip.txt'
+      - '.github/scripts/plan-mutations.py'
       - '.github/workflows/pr-mutation-tests.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-mutation-tests-${{ github.event.pull_request.number }}
+  group: pr-mutation-tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  gremlins:
-    name: Gremlins mutation tests
+  plan:
+    name: Plan mutation jobs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    outputs:
+      has_work: ${{ steps.plan.outputs.has_work }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Discover Go packages and plan mutation scope
+        id: plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/plan-mutations.py
+
+  gremlins:
+    name: Gremlins (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.cli && 120 || 60 }}
     env:
       KOSLI_TESTS: 'true'
+      KOSLI_MUTATION_CI: 'true'
+      AWS_EC2_METADATA_DISABLED: 'true'
       GOFLAGS: '-short -p=2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Select changed offline packages
-        id: scope
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          packages=()
-          selection="--diff=$PR_BASE_SHA"
-          for package in internal/kube internal/requests internal/sonar; do
-            changed=$(git diff --name-only --diff-filter=ACMRT "$PR_BASE_SHA" HEAD -- \
-              ":(glob)$package/*.go" ":(exclude,glob)$package/*_test.go")
-            if [[ -n "$changed" ]]; then
-              packages+=("./$package")
-            fi
-          done
-          if [[ ${#packages[@]} -eq 0 ]]; then
-            workflow_changed=$(git diff --name-only "$PR_BASE_SHA" HEAD -- .github/workflows/pr-mutation-tests.yml)
-            if [[ -n "$workflow_changed" ]]; then
-              # Exercise the action and artifact upload when the workflow itself changes.
-              packages=(./internal/requests)
-              selection=--test-selection
-              echo 'Running the offline requests package to verify the workflow change.' >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo 'No production Go files changed in the offline mutation scope.' >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
-          printf 'packages=%s\nselection=%s\n' "${packages[*]}" "$selection" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.scope.outputs.packages != ''
         with:
           go-version-file: go.mod
 
+      - name: Configure CLI test fixtures
+        if: matrix.cli
+        run: |
+          git config --global user.name 'Kosli mutation CI'
+          git config --global user.email 'kosli-mutation-ci@example.invalid'
+          echo 'GOFLAGS=-short -p=2 -ldflags=-w' >> "$GITHUB_ENV"
+
+      - name: Skip Docker-dependent test cases
+        if: ${{ !matrix.cli }}
+        run: |
+          echo 'GOFLAGS=-short -p=2 -skip=^TestDockerTestSuite$|^TestDigestTestSuite$/^(TestDockerImageSha256|TestRemoteDockerImageSha256)$' >> "$GITHUB_ENV"
+
       - name: Run Gremlins
-        if: steps.scope.outputs.packages != ''
         uses: go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6 # v2.0.1
         with:
           version: v0.8.0
           args: >-
-            ${{ steps.scope.outputs.selection }}
-            --workers=4 --test-cpu=1 --timeout-min=30s --timeout-max=90s
+            ${{ matrix.options }}
+            --workers=${{ matrix.cli && 2 || 4 }} --test-cpu=1
+            --timeout-min=${{ matrix.cli && '90s' || '30s' }} --timeout-max=2m
             --output-statuses=lctkve --output-diff-statuses=l
             --output="${{ runner.temp }}/mutation-report.json"
-            ${{ steps.scope.outputs.packages }}
+            ${{ matrix.packages }}
 
       - name: Upload mutation report
-        if: ${{ !cancelled() && steps.scope.outputs.packages != '' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
+          name: mutation-report-${{ matrix.name }}
           path: ${{ runner.temp }}/mutation-report.json
           if-no-files-found: ignore
