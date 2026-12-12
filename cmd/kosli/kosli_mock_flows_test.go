@@ -23,6 +23,7 @@ type mockFlow struct {
 	LastDeploymentAt *int64            `json:"last_deployment_at"`
 	Tags             map[string]string `json:"tags,omitempty"`
 	archived         bool
+	org              string
 }
 
 func (mock *kosliMock) registerFlows(mux *http.ServeMux) {
@@ -44,7 +45,8 @@ func (mock *kosliMock) putFlow(w http.ResponseWriter, r *http.Request) {
 		mockInvalidName(w, "name", flow.Name, mockResourceNamePattern)
 		return
 	}
-	key := mockResourceKey{org: r.PathValue("org"), name: flow.Name}
+	flow.org = r.PathValue("org")
+	key := mockResourceKey{org: flow.org, name: flow.Name}
 	status := http.StatusCreated
 	if existing := mock.flows[key]; existing != nil && existing.Name == key.name {
 		status = http.StatusOK
@@ -173,8 +175,13 @@ func (mock *kosliMock) renameFlow(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	destination := mockResourceKey{org: flow.org, name: name}
+	if occupied := mock.flows[destination]; occupied != nil && occupied != flow {
+		mockError(w, http.StatusConflict, fmt.Sprintf("Flow named '%s' already exists for organization '%s'", name, flow.org))
+		return
+	}
 	flow.Name = name
-	mock.flows[mockResourceKey{org: r.PathValue("org"), name: flow.Name}] = flow
+	mock.flows[destination] = flow
 	mockJSON(w, http.StatusOK, flow)
 }
 

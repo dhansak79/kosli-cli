@@ -11,7 +11,7 @@ import (
 )
 
 type mockTrailKey struct {
-	flow mockResourceKey
+	flow *mockFlow // Flow names can change while stored trails and artifacts keep their identity.
 	name string
 }
 
@@ -51,7 +51,7 @@ func (mock *kosliMock) putTrail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := mockTrailKey{flow: flowKey, name: trail.Name}
+	key := mockTrailKey{flow: flow, name: trail.Name}
 	status := http.StatusCreated
 	if existing := mock.trails[key]; existing != nil {
 		status = http.StatusOK
@@ -129,13 +129,11 @@ func mockAttestationStatuses(attestations []mockTemplateAttestation) []map[strin
 }
 
 func (mock *kosliMock) getTrail(w http.ResponseWriter, r *http.Request) {
-	key := mockTrailKey{
-		flow: mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")},
-		name: r.PathValue("name"),
-	}
-	trail := mock.trails[key]
+	flow := mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")}
+	name := r.PathValue("name")
+	trail := mock.trails[mockTrailKey{flow: mock.flows[flow], name: name}]
 	if trail == nil {
-		mockError(w, http.StatusNotFound, fmt.Sprintf("Trail with name '%s' does not exist for Organization '%s' and Flow '%s'", key.name, key.flow.org, key.flow.name))
+		mockError(w, http.StatusNotFound, fmt.Sprintf("Trail with name '%s' does not exist for Organization '%s' and Flow '%s'", name, flow.org, flow.name))
 		return
 	}
 	mockJSON(w, http.StatusOK, trail)
@@ -154,10 +152,10 @@ func (mock *kosliMock) listTrails(w http.ResponseWriter, r *http.Request) {
 }
 
 func (mock *kosliMock) trailMatches(key mockTrailKey, query url.Values) bool {
-	if flow := query.Get("flow"); flow != "" && flow != key.flow.name {
+	if flow := query.Get("flow"); flow != "" && mock.flows[mockResourceKey{org: key.flow.org, name: flow}] != key.flow {
 		return false
 	}
-	if tag, value, exists := strings.Cut(query.Get("flow_tag"), "="); exists && mock.flows[key.flow].Tags[tag] != value {
+	if tag, value, exists := strings.Cut(query.Get("flow_tag"), "="); exists && key.flow.Tags[tag] != value {
 		return false
 	}
 	fingerprint := query.Get("fingerprint")

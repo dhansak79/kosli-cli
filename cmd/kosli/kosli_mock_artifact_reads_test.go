@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-func (mock *kosliMock) artifactState(trail mockTrailKey) string {
-	status := mockMissingAttestations(mock.flows[trail.flow].Template)
+func mockArtifactState(template string) string {
+	status := mockMissingAttestations(template)
 	if len(status) == 0 {
 		return "COMPLIANT"
 	}
@@ -25,7 +25,8 @@ type mockArtifactLookup struct {
 }
 
 func (mock *kosliMock) lookupArtifact(w http.ResponseWriter, r *http.Request) {
-	flow := mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")}
+	flowKey := mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")}
+	flow := mock.flows[flowKey]
 	lookup := mockArtifactLookup{
 		kind: r.PathValue("kind"), identity: r.PathValue("identity"), trail: r.URL.Query().Get("trail"),
 	}
@@ -42,7 +43,7 @@ func (mock *kosliMock) lookupArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(artifacts) == 0 {
 		mockError(w, http.StatusNotFound, fmt.Sprintf("Artifact with %s '%s' does not exist in flow '%s' belonging to organization '%s'",
-			lookup.kind, lookup.identity, flow.name, flow.org))
+			lookup.kind, lookup.identity, flowKey.name, flowKey.org))
 		return
 	}
 	mockSort(artifacts, mockArtifactURL, "asc")
@@ -67,7 +68,7 @@ func (artifact mockArtifact) matchesIdentity(lookup mockArtifactLookup) bool {
 	}
 }
 
-func (mock *kosliMock) latestArtifactCommit(w http.ResponseWriter, flow mockResourceKey, fingerprint string) {
+func (mock *kosliMock) latestArtifactCommit(w http.ResponseWriter, flow *mockFlow, fingerprint string) {
 	var latest mockArtifact
 	for key, artifact := range mock.artifacts {
 		if key.trail.flow != flow || artifact.Fingerprint != fingerprint {
@@ -121,8 +122,16 @@ func (mock *kosliMock) hasArtifactRepo(org, repo string) bool {
 
 func (mock *kosliMock) selectArtifacts(org string, query url.Values) []map[string]any {
 	artifacts := make([]map[string]any, 0)
+	flow := mock.flows[mockResourceKey{org: org, name: query.Get("flow_name")}]
+	repo := query.Get("repo_name")
 	for key, artifact := range mock.artifacts {
-		if key.trail.flow.org == org && artifact.matchesFilters(key.trail.flow.name, query) {
+		if key.trail.flow.org != org {
+			continue
+		}
+		if flow != nil && key.trail.flow != flow {
+			continue
+		}
+		if repo == "" || artifact.RepoInfo.Name == repo {
 			artifacts = append(artifacts, artifact.response(key.trail.flow))
 		}
 	}
@@ -134,18 +143,10 @@ func mockArtifactURL(artifact map[string]any) string {
 	return artifact["html_url"].(string)
 }
 
-func (artifact mockArtifact) matchesFilters(flow string, query url.Values) bool {
-	if name := query.Get("flow_name"); name != "" && flow != name {
-		return false
-	}
-	repo := query.Get("repo_name")
-	return repo == "" || artifact.RepoInfo.Name == repo
-}
-
-func (artifact mockArtifact) response(flow mockResourceKey) map[string]any {
-	href, _ := url.JoinPath(localHost, flow.org, "flows", flow.name, "artifacts", artifact.Fingerprint)
+func (artifact mockArtifact) response(flow *mockFlow) map[string]any {
+	href, _ := url.JoinPath(localHost, flow.org, "flows", flow.Name, "artifacts", artifact.Fingerprint)
 	return map[string]any{
-		"filename": artifact.Filename, "flow_name": flow.name, "trail_name": artifact.TrailName,
+		"filename": artifact.Filename, "flow_name": flow.Name, "trail_name": artifact.TrailName,
 		"template_reference_name": artifact.Name, "fingerprint": artifact.Fingerprint,
 		"created_at": mockTimestamp, "git_commit": artifact.Commit, "commit_url": artifact.CommitURL,
 		"build_url": artifact.BuildURL, "html_url": href + "?artifact_id=" + strconv.Itoa(artifact.sequence),
@@ -169,7 +170,7 @@ func (mock *kosliMock) searchArtifacts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		response := artifact.response(key.trail.flow)
-		response["name"], response["flow"] = artifact.Filename, key.trail.flow.name
+		response["name"], response["flow"] = artifact.Filename, key.trail.flow.Name
 		response["has_provenance"], response["compliance_state"] = true, artifact.state
 		artifacts = append(artifacts, response)
 	}

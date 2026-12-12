@@ -51,19 +51,20 @@ func (mock *kosliMock) reportArtifact(w http.ResponseWriter, r *http.Request) {
 		mockError(w, http.StatusUnprocessableEntity, "Input payload validation failed: "+err.Error())
 		return
 	}
-	flow := mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")}
-	if mock.flows[flow] == nil {
-		mockError(w, http.StatusNotFound, fmt.Sprintf("Flow named '%s' does not exist for organization '%s'", flow.name, flow.org))
+	flowKey := mockResourceKey{org: r.PathValue("org"), name: r.PathValue("flow")}
+	flow := mock.flows[flowKey]
+	if flow == nil {
+		mockError(w, http.StatusNotFound, fmt.Sprintf("Flow named '%s' does not exist for organization '%s'", flowKey.name, flowKey.org))
 		return
 	}
 	trail := mockTrailKey{flow: flow, name: artifact.TrailName}
-	artifact.state = mock.artifactState(trail)
+	artifact.state = mockArtifactState(flow.Template)
 	if artifact.TrailName != "" && mock.trails[trail] == nil {
 		mock.trails[trail] = &mockTrail{
 			Name:             trail.name,
 			LastModifiedAt:   mockTimestamp,
 			ComplianceState:  artifact.state,
-			ComplianceStatus: mockMissingAttestations(mock.flows[flow].Template),
+			ComplianceStatus: mockMissingAttestations(flow.Template),
 			Events:           []map[string]any{{"type": "trail_reported", "timestamp": mockTimestamp}},
 		}
 	}

@@ -90,8 +90,13 @@ func (mock *kosliMock) renameEnvironment(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	destination := mockResourceKey{org: r.PathValue("org"), name: name}
+	if occupied := mock.environments[destination]; occupied != nil && occupied != env {
+		mockError(w, http.StatusConflict, fmt.Sprintf("Environment named '%s' already exists for organization '%s'", name, destination.org))
+		return
+	}
 	env.Name = name
-	mock.environments[mockResourceKey{org: r.PathValue("org"), name: name}] = env
+	mock.environments[destination] = env
 	mockJSON(w, http.StatusOK, env)
 }
 
