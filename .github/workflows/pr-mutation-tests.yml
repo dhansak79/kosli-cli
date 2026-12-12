@@ -1,0 +1,84 @@
+name: PR mutation tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'internal/kube/*.go'
+      - 'internal/requests/*.go'
+      - 'internal/sonar/*.go'
+      - '.github/workflows/pr-mutation-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-mutation-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gremlins:
+    name: Gremlins mutation tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KOSLI_TESTS: 'true'
+      GOFLAGS: '-short -p=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select changed offline packages
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          packages=()
+          selection="--diff=$PR_BASE_SHA"
+          for package in internal/kube internal/requests internal/sonar; do
+            changed=$(git diff --name-only --diff-filter=ACMRT "$PR_BASE_SHA" HEAD -- \
+              ":(glob)$package/*.go" ":(exclude,glob)$package/*_test.go")
+            if [[ -n "$changed" ]]; then
+              packages+=("./$package")
+            fi
+          done
+          if [[ ${#packages[@]} -eq 0 ]]; then
+            workflow_changed=$(git diff --name-only "$PR_BASE_SHA" HEAD -- .github/workflows/pr-mutation-tests.yml)
+            if [[ -n "$workflow_changed" ]]; then
+              # Exercise the action and artifact upload when the workflow itself changes.
+              packages=(./internal/requests)
+              selection=--test-selection
+              echo 'Running the offline requests package to verify the workflow change.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo 'No production Go files changed in the offline mutation scope.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          printf 'packages=%s\nselection=%s\n' "${packages[*]}" "$selection" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177ceb36c1f91a6644d5 # v7.1.0
+        if: steps.scope.outputs.packages != ''
+        with:
+          go-version-file: go.mod
+
+      - name: Run Gremlins
+        if: steps.scope.outputs.packages != ''
+        uses: go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6 # v2.0.1
+        with:
+          version: v0.8.0
+          args: >-
+            ${{ steps.scope.outputs.selection }}
+            --workers=4 --test-cpu=1 --timeout-min=30s --timeout-max=90s
+            --output-statuses=lctkve --output-diff-statuses=l
+            --output="${{ runner.temp }}/mutation-report.json"
+            ${{ steps.scope.outputs.packages }}
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() && steps.scope.outputs.packages != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: ${{ runner.temp }}/mutation-report.json
+          if-no-files-found: ignore
