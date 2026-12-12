@@ -189,7 +189,7 @@ The fork links track triage and local fixes. The upstream column records public 
 | [#6](https://github.com/dhansak79/kosli-cli/issues/6) Reject conflicting golden expectations before running a test command | Ready for fix · Medium | — |
 | [#7](https://github.com/dhansak79/kosli-cli/issues/7) Report scanner errors during golden regex comparisons | Ready for fix · Low | — |
 | [#8](https://github.com/dhansak79/kosli-cli/issues/8) Assert zero ECS artifacts for the wrong region | Needs validation · Medium | — |
-| [#14](https://github.com/dhansak79/kosli-cli/issues/14) Apply policy bundle limits during collection | Ready for fix · High | — |
+| [#14](https://github.com/dhansak79/kosli-cli/issues/14) Apply policy bundle limits during collection | Ready for fix · High | Raised in [#1509](https://github.com/kosli-dev/cli/issues/1509), open |
 | [#15](https://github.com/dhansak79/kosli-cli/issues/15) Handle symbolic-link policy directory arguments consistently | Closed after verifying the upstream fix | Fixed by [#1484](https://github.com/kosli-dev/cli/pull/1484) |
 | [#16](https://github.com/dhansak79/kosli-cli/issues/16) Keep policy citations separate from custom outputs in table rendering | Ready for fix · Medium | — |
 | [#17](https://github.com/dhansak79/kosli-cli/issues/17) Coordinate CLI hardening follow-up with upstream | Coordination · Medium | — |
