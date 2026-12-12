@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 CLI = "./cmd/kosli"
-INTEGRATION_PACKAGES = {"./internal/digest", "./internal/docker", "./internal/kube"}
+DOCKER_PACKAGES = {"./internal/digest", "./internal/docker"}
 FULL_SCAN_FILES = {
     ".github/scripts/plan-mutations.py",
     ".github/workflows/pr-mutation-tests.yml",
@@ -47,13 +47,13 @@ def select_packages(packages, base):
 def internal_jobs(packages, diff):
     internal = sorted(
         package
-        for package in packages - {CLI}
+        for package in packages - DOCKER_PACKAGES - {CLI}
         if not any(package.startswith(parent + "/") for parent in packages)
     )
     jobs = []
     for offset in range(0, len(internal), 6):
         batch = internal[offset : offset + 6]
-        selection = "" if INTEGRATION_PACKAGES.intersection(batch) else "--test-selection"
+        selection = "" if "./internal/kube" in batch else "--test-selection"
         jobs.append({
             "name": f"packages-{offset // 6 + 1}",
             "packages": " ".join(batch),
@@ -61,6 +61,11 @@ def internal_jobs(packages, diff):
             "cli": False,
         })
     return jobs
+
+
+def docker_job(packages, diff):
+    selected = sorted(packages & DOCKER_PACKAGES)
+    return {"name": "docker", "packages": " ".join(selected), "options": diff, "docker": True}
 
 
 def cli_jobs(diff):
@@ -87,6 +92,8 @@ def cli_shard(files, shard, shards):
 def plan(base):
     packages, diff = select_packages(discover_packages(), base)
     jobs = internal_jobs(packages, diff)
+    if packages.intersection(DOCKER_PACKAGES):
+        jobs.append(docker_job(packages, diff))
     if CLI in packages:
         jobs.extend(cli_jobs(diff))
     return jobs

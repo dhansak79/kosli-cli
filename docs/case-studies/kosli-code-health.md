@@ -177,7 +177,7 @@ Two other mutations survived full offline package reruns. The Kubernetes mutatio
 
 CodeScene scored `getSnapshot.go`, `multipart.go`, and `directory_entries.go` at 10.0. We would add regression tests for the confirmed behaviours and rerun their exact mutants. Other survivors need review for observable effects before they become test work.
 
-The fork's CI discovers every Go package. Pull requests run Gremlins on changed production lines across those packages. A manual run or a change to the mutation workflow, test filter, or Go module files starts a full scan. The full scan splits the CLI by source file and the other packages into batches. Each CI job publishes a JSON report and applies no minimum mutation score. The CI scan uses offline tests, with a recorded CLI test filter and service-dependent Docker tests skipped. [Mutation workflow](../../.github/workflows/pr-mutation-tests.yml) · [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
+The fork's CI discovers every Go package. Pull requests run Gremlins on changed production lines across those packages. A manual run or a change to the mutation workflow, test filter, or Go module files starts a full scan. The full scan splits the CLI by source file and the other packages into batches. The Docker and digest packages share a dedicated job with a local registry. That job runs one mutation at a time because the tests modify shared image tags and containers. Each job publishes a JSON report and applies no minimum mutation score. The CLI job uses a recorded test filter for cases that require external services. [Mutation workflow](../../.github/workflows/pr-mutation-tests.yml) · [CLI test filter](../../cmd/kosli/mutation-ci-skip.txt)
 
 ## What the second review found
 

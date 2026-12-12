@@ -50,6 +50,11 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.cli && 120 || 60 }}
+    services:
+      registry:
+        image: ${{ matrix.docker && 'registry:2' || '' }}
+        ports:
+          - 5001:5000
     env:
       KOSLI_TESTS: 'true'
       KOSLI_MUTATION_CI: 'true'
@@ -71,10 +76,11 @@ jobs:
           git config --global user.email 'kosli-mutation-ci@example.invalid'
           echo 'GOFLAGS=-short -p=2 -ldflags=-w' >> "$GITHUB_ENV"
 
-      - name: Skip Docker-dependent test cases
-        if: ${{ !matrix.cli }}
+      - name: Prepare Docker integration fixtures
+        if: matrix.docker
         run: |
-          echo 'GOFLAGS=-short -p=2 -skip=^TestDockerTestSuite$|^TestDigestTestSuite$/^(TestDockerImageSha256|TestRemoteDockerImageSha256)$' >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5001/v2/
+          echo 'GOFLAGS=-short -p=1' >> "$GITHUB_ENV"
 
       - name: Run Gremlins
         uses: go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6 # v2.0.1
@@ -82,7 +88,7 @@ jobs:
           version: v0.8.0
           args: >-
             ${{ matrix.options }}
-            --workers=${{ matrix.cli && 2 || 4 }} --test-cpu=1
+            --workers=${{ matrix.docker && 1 || matrix.cli && 2 || 4 }} --test-cpu=1
             --timeout-min=${{ matrix.cli && '90s' || '30s' }} --timeout-max=2m
             --output-statuses=lctkve --output-diff-statuses=l
             --output="${{ runner.temp }}/mutation-report.json"
