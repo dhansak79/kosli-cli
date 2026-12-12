@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -26,9 +27,7 @@ type SnapshotDockerTestSuite struct {
 }
 
 func (suite *SnapshotDockerTestSuite) SetupSuite() {
-	suite.imageName = "library/alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5"
-	err := docker.PullDockerImage(suite.imageName)
-	require.NoError(suite.T(), err)
+	suite.imageName = ensureDockerTestImage(suite.T())
 }
 
 func (suite *SnapshotDockerTestSuite) TearDownSuite() {
@@ -194,4 +193,14 @@ func newTestLoggerWithErr(errBuf *bytes.Buffer) *log.Logger {
 
 func newTestLoggerWithInfo(infoBuf *bytes.Buffer) *log.Logger {
 	return log.NewLogger(infoBuf, &bytes.Buffer{}, false)
+}
+
+// CI pulls the pinned image once per runner before Gremlins runs its test subprocesses.
+func ensureDockerTestImage(t *testing.T) string {
+	t.Helper()
+	image := "alpine@sha256:" + alpineFingerprint
+	if os.Getenv("KOSLI_MUTATION_DOCKER") != "true" {
+		require.NoError(t, docker.PullDockerImage(image))
+	}
+	return image
 }

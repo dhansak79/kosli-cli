@@ -23,8 +23,8 @@ func (suite *AssertStatusCommandTestSuite) TestAssertStatusCmd() {
 		{
 			wantError: true,
 			name:      "assert status on a non-existing host fails",
-			cmd:       `assert status -H https://kosli.example.com`,
-			golden:    "Error: kosli server https://kosli.example.com is unresponsive\n",
+			cmd:       `assert status --max-api-retries 0 -H http://localhost:1`,
+			golden:    "Error: kosli server http://localhost:1 is unresponsive\n",
 		},
 	}
 

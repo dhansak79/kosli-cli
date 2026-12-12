@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/kosli-dev/cli/internal/docgen"
-	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/security"
 	"github.com/kosli-dev/cli/internal/version"
 	"github.com/spf13/cobra"
@@ -834,7 +833,7 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 		warnAboutIgnoredWorkingDirConfig(cmd)
 	}
 
-	kosliClient, err = requests.NewKosliClient(global.HttpProxy, global.MaxAPIRetries, global.Debug, logger)
+	kosliClient, err = newKosliClient(global.HttpProxy, global.MaxAPIRetries, global.Debug, logger)
 	return err
 }
 

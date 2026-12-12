@@ -75,6 +75,10 @@ jobs:
           git config --global user.name 'Kosli mutation CI'
           git config --global user.email 'kosli-mutation-ci@example.invalid'
           echo 'GOFLAGS=-short -p=2 -ldflags=-w' >> "$GITHUB_ENV"
+          docker pull "alpine@$ALPINE_DIGEST"
+          echo 'KOSLI_MUTATION_DOCKER=true' >> "$GITHUB_ENV"
+        env:
+          ALPINE_DIGEST: sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5
 
       - name: Prepare Docker integration fixtures
         if: matrix.docker

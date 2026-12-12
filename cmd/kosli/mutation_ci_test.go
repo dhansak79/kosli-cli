@@ -8,6 +8,13 @@ import (
 	"strings"
 )
 
+// These suites use the Docker CLI image fixture only on runners that seed it.
+const dockerTestExclusions = `
+TestEnvironmentReportDockerTestSuite
+TestFingerprintCaptureTestSuite/TestFingerprintDocker_CaptureCleanliness
+TestFingerprintTestSuite/TestFingerprintDockerCmd
+`
+
 //go:embed mutation-ci-skip.txt
 var mutationTestExclusions string
 
@@ -19,8 +26,12 @@ func configureMutationTests() error {
 	// Gremlins also runs the compiled test binary directly to map coverage.
 	// Set the flags here so the coverage map and mutant runs use the same suite.
 	flag.Parse()
+	exclusions := mutationTestExclusions
+	if os.Getenv("KOSLI_MUTATION_DOCKER") != "true" {
+		exclusions += dockerTestExclusions
+	}
 	var patterns []string
-	for _, path := range strings.Split(mutationTestExclusions, "\n") {
+	for _, path := range strings.Split(exclusions, "\n") {
 		path = strings.TrimSpace(path)
 		if path == "" || strings.HasPrefix(path, "#") {
 			continue
