@@ -83,7 +83,7 @@ jobs:
       - name: Prepare Docker integration fixtures
         if: matrix.docker
         run: |
-          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5001/v2/
+          curl --fail --silent --show-error --max-time 2 --retry 15 --retry-all-errors --retry-delay 1 http://localhost:5001/v2/
           echo 'GOFLAGS=-short -p=1' >> "$GITHUB_ENV"
 
       - name: Run Gremlins

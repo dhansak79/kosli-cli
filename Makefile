@@ -157,7 +157,7 @@ test_local: ## Run the short suite with Docker and a local Kosli mock
 	@set -eu; \
 	registry_id=$$(docker run --rm --detach --publish 127.0.0.1:5001:5000 registry:2); \
 	trap 'docker stop "$$registry_id" >/dev/null' EXIT; \
-	curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5001/v2/ >/dev/null; \
+	curl --fail --silent --show-error --max-time 2 --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:5001/v2/ >/dev/null; \
 	docker pull alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5; \
 	export KOSLI_TESTS=true KOSLI_MUTATION_CI=true KOSLI_MUTATION_DOCKER=true AWS_EC2_METADATA_DISABLED=true $(FAKE_CI_ENV); \
 	go test -short -p=1 -ldflags=-w -count=1 -cover ./...
