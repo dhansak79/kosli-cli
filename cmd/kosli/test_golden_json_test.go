@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,7 +67,7 @@ func parseJsonData(data any, path string, t *testing.T) any {
 
 			list, ok := current.([]any)
 			require.True(t, ok, "expected array at %s", seg)
-			require.True(t, idx < len(list), "index %d out of range", idx)
+			require.True(t, idx >= 0 && idx < len(list), "index %d out of range", idx)
 			current = list[idx]
 		} else {
 			// map lookup
@@ -101,5 +103,23 @@ func TestGoldenJSONChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			goldenJsonContains(t, output, tt.path, tt.want)
 		})
+	}
+}
+
+func TestGoldenJSONIndexBounds(t *testing.T) {
+	const output = `{"items":["first"]}`
+	// require stops the current test on failure. Capture the diagnostic in a child.
+	if index := os.Getenv("KOSLI_TEST_INVALID_INDEX"); index != "" {
+		goldenJsonContains(t, output, "items.["+index+"]", "first")
+		return
+	}
+	goldenJsonContains(t, output, "items.[0]", "first")
+	for _, index := range []string{"-1", "1"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestGoldenJSONIndexBounds$")
+		cmd.Env = append(os.Environ(), "KOSLI_TEST_INVALID_INDEX="+index)
+		got, err := cmd.CombinedOutput()
+		require.Error(t, err)
+		require.NotContains(t, string(got), "panic:")
+		require.Contains(t, string(got), "index "+index+" out of range")
 	}
 }
