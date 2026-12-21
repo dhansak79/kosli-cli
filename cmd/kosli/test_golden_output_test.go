@@ -58,6 +58,9 @@ func compareGoldenLines(expected *os.File, actual []byte) error {
 	lineNum := 1
 	for expectedScanner.Scan() {
 		if !actualScanner.Scan() {
+			if err := actualScanner.Err(); err != nil {
+				return fmt.Errorf("error reading actual content: %w", err)
+			}
 			return fmt.Errorf("line %d: expected more lines in actual content", lineNum)
 		}
 
@@ -74,13 +77,17 @@ func compareGoldenLines(expected *os.File, actual []byte) error {
 		lineNum++
 	}
 
+	if err := expectedScanner.Err(); err != nil {
+		return fmt.Errorf("error reading golden file %s: %w", expected.Name(), err)
+	}
+
+	return checkRemainingActual(actualScanner, lineNum)
+}
+
+func checkRemainingActual(actualScanner *bufio.Scanner, lineNum int) error {
 	// Check if there are extra lines in the actual content
 	if actualScanner.Scan() {
 		return fmt.Errorf("unexpected additional content after line %d in actual content", lineNum)
-	}
-
-	if err := expectedScanner.Err(); err != nil {
-		return fmt.Errorf("error reading golden file %s: %w", expected.Name(), err)
 	}
 
 	if err := actualScanner.Err(); err != nil {
@@ -116,6 +123,8 @@ func TestGoldenRegexFile(t *testing.T) {
 		{name: "requires the end of the line", patterns: "item [0-9]+\n", actual: "item 27 more\n", wantErr: "line 1 does not match"},
 		{name: "requires every line", patterns: "item\ndone\n", actual: "item\n", wantErr: "line 2: expected more lines"},
 		{name: "rejects extra lines", patterns: "item\n", actual: "item\ndone\n", wantErr: "unexpected additional content"},
+		{name: "reports oversized actual line", patterns: "one\ntwo\n", actual: "one\n" + strings.Repeat("x", bufio.MaxScanTokenSize+1), wantErr: "error reading actual content"},
+		{name: "reports oversized expected line", patterns: "one\n" + strings.Repeat("x", bufio.MaxScanTokenSize+1), actual: "one\ntwo\n", wantErr: "error reading golden file"},
 		{name: "reports invalid patterns", patterns: "item\n[\n", actual: "item\ndone\n", wantErr: "invalid regex on line 2"},
 	}
 	for _, tt := range tests {
